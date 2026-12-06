@@ -1,0 +1,324 @@
+import React, { useState } from 'react';
+import { Camera, ImagePlus, X } from 'lucide-react';
+import { CATEGORIES, fmtBytes, fmtDims, fmtNum, getDict } from '../../i18n/translations';
+import { defaultFusionSettings, saveProject } from '../../storage/projectDb';
+import type { AppSettings, ImageMeta, ProjectCategory, ProjectRecord } from '../../types/project';
+import { ingestFrameFile, inspectImageFile } from '../../utils/frameImport';
+import { CameraCaptureModal } from '../capture/CameraCaptureModal';
+
+interface Props {
+  open: boolean;
+  lang: AppSettings['language'];
+  appSettings: AppSettings;
+  onClose: () => void;
+  onCreated: (project: ProjectRecord) => void;
+  onError: (msg: string) => void;
+}
+
+export const NewProjectDialog: React.FC<Props> = ({
+  open,
+  lang,
+  appSettings,
+  onClose,
+  onCreated,
+  onError,
+}) => {
+  const dict = getDict(lang);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<ProjectCategory>('carpet');
+  const [file, setFile] = useState<File | null>(null);
+  const [previewMeta, setPreviewMeta] = useState<ImageMeta | null>(null);
+  const [previewWarnings, setPreviewWarnings] = useState<string[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [refLen, setRefLen] = useState('');
+  const [refUnit, setRefUnit] = useState<'mm' | 'cm' | 'm'>(appSettings.defaultUnit === 'px' ? 'cm' : appSettings.defaultUnit);
+  const [submitting, setSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  if (!open) return null;
+
+  const handleFileSelected = async (f: File | null) => {
+    setValidationError(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewMeta(null);
+    setPreviewWarnings([]);
+    setFile(f);
+    if (!f) return;
+
+    try {
+      const inspected = await inspectImageFile(f);
+      if (inspected.errors.length > 0) {
+        setValidationError(inspected.errors[0]);
+        setFile(null);
+        return;
+      }
+      setPreviewMeta(inspected.meta);
+      setPreviewWarnings(inspected.warnings);
+      setPreviewUrl(URL.createObjectURL(f));
+      if (!name.trim()) {
+        const base = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        setName(base);
+      }
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : 'Failed to read image header.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setValidationError(lang === 'ar' ? 'يرجى إدخال اسم المشروع.' : 'Please enter a project name.');
+      return;
+    }
+    if (!file) {
+      setValidationError(lang === 'ar' ? 'يرجى اختيار الصورة الشاملة المرجعية.' : 'Please select an overview photograph.');
+      return;
+    }
+    setSubmitting(true);
+    setValidationError(null);
+    try {
+      const projId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const { frame } = await ingestFrameFile(projId, file, 'overview');
+
+      const parsedLen = Number(refLen);
+      const calibration =
+        Number.isFinite(parsedLen) && parsedLen > 0
+          ? {
+              x1: frame.meta.width * 0.25,
+              y1: frame.meta.height * 0.5,
+              x2: frame.meta.width * 0.75,
+              y2: frame.meta.height * 0.5,
+              length: parsedLen,
+              unit: refUnit,
+            }
+          : undefined;
+
+      const project: ProjectRecord = {
+        id: projId,
+        name: name.trim(),
+        description: description.trim(),
+        category,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        status: 'draft',
+        frames: [frame],
+        edits: {
+          rot90: 0,
+          flipH: false,
+          flipV: false,
+          angle: 0,
+          color: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+          overrides: [],
+        },
+        calibration,
+        measurements: [],
+        referencePoints: [],
+        settings: defaultFusionSettings(appSettings),
+        storageBytes: 0,
+      };
+      const saved = await saveProject(project);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      onCreated(saved);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create project.';
+      setValidationError(msg);
+      onError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-project-title"
+        className="w-full max-w-xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <h2 id="new-project-title" className="text-base font-semibold">
+            {dict.newProject}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={dict.cancel}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label htmlFor="np-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                {dict.projectName}
+              </label>
+              <input
+                id="np-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={lang === 'ar' ? 'مثال: سجادة يدوية قرن 19' : 'e.g., Qashqai Tapestry Study'}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="np-cat" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                {dict.category}
+              </label>
+              <select
+                id="np-cat"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as ProjectCategory)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c[lang]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="np-desc" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                {dict.projectDesc}
+              </label>
+              <input
+                id="np-desc"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+              {dict.overviewPhoto}
+            </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center gap-2 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3.5 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <ImagePlus className="w-4 h-4 text-sky-500" />
+                <span>{dict.chooseOverview}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff"
+                  className="sr-only"
+                  onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setCameraOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Camera className="w-4 h-4 text-slate-500" />
+                <span>{dict.captureWithCamera}</span>
+              </button>
+            </div>
+
+            {previewMeta && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] p-3 flex items-center gap-3">
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt={file?.name ?? 'Overview preview'}
+                    className="w-16 h-16 rounded object-cover border border-slate-200 dark:border-slate-800 shrink-0"
+                  />
+                )}
+                <div className="min-w-0 flex-1 text-xs space-y-1">
+                  <div className="font-medium truncate">{file?.name}</div>
+                  <div className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    {fmtDims(previewMeta.width, previewMeta.height)} · {fmtNum((previewMeta.width * previewMeta.height) / 1e6, 1)} MP · {fmtBytes(previewMeta.fileSize)} · {previewMeta.colorSpace}
+                  </div>
+                  {previewWarnings.map((w, idx) => (
+                    <div key={idx} className="text-amber-600 dark:text-amber-400">
+                      {w}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label htmlFor="np-ref" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                {dict.calibrationOptional}
+              </label>
+              <input
+                id="np-ref"
+                type="number"
+                step="any"
+                min="0"
+                value={refLen}
+                onChange={(e) => setRefLen(e.target.value)}
+                placeholder={dict.referenceLength}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-1.5 text-sm font-mono tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="np-unit" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                {dict.unitLabel}
+              </label>
+              <select
+                id="np-unit"
+                value={refUnit}
+                onChange={(e) => setRefUnit(e.target.value as 'mm' | 'cm' | 'm')}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-1.5 text-sm"
+              >
+                <option value="mm">mm</option>
+                <option value="cm">cm</option>
+                <option value="m">m</option>
+              </select>
+            </div>
+          </div>
+
+          {validationError && (
+            <div role="alert" className="rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+              {validationError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              {dict.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold"
+            >
+              {submitting ? dict.saving : dict.createAndOpen}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {cameraOpen && (
+        <CameraCaptureModal
+          lang={lang}
+          singleShot
+          onClose={() => setCameraOpen(false)}
+          onCaptured={(captured) => {
+            setCameraOpen(false);
+            if (captured[0]) void handleFileSelected(captured[0]);
+          }}
+        />
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "Detailed Capture Studio",
+  "description": "استوديو التصوير فائق التفاصيل — Combine one overview photograph with overlapping close-up photographs into a high-resolution, deeply zoomable image using real local computer vision.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

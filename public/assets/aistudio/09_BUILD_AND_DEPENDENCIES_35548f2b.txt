@@ -1,0 +1,1199 @@
+==================================================
+FILE PATH: .gitignore
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+.venv/
+third_party/dl/
+third_party/opencv-android/
+third_party/opencv-src/
+third_party/build-host/
+third_party/opencv-host/
+build/
+.gradle/
+**/build/
+local.properties
+.avd/
+*.iml
+.idea/
+.cxx/
+eval/work/
+
+==================================================
+END SOURCE: .gitignore
+==================================================
+
+==================================================
+FILE PATH: android/app/build.gradle.kts
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val opencvSdk = rootProject.projectDir.resolve("../third_party/opencv-android/OpenCV-android-sdk/sdk/native/jni").canonicalPath
+
+android {
+    namespace = "com.detailedcapture.app"
+    compileSdk = 36
+    ndkVersion = "27.1.12297006"
+
+    defaultConfig {
+        applicationId = "com.detailedcapture.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DOpenCV_DIR=$opencvSdk", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release")
+                cppFlags += listOf("-O2", "-fvisibility=hidden")
+            }
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    buildTypes {
+        debug {
+            // the native core is always built optimised: an unoptimised image pipeline is unusably slow
+            isJniDebuggable = false
+        }
+        release {
+            // shrunk + optimised build, signed with the debug key so that it is installable without a private keystore
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+    buildFeatures { compose = true }
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("androidx.camera:camera-core:1.5.0")
+    implementation("androidx.camera:camera-camera2:1.5.0")
+    implementation("androidx.camera:camera-lifecycle:1.5.0")
+    implementation("androidx.camera:camera-view:1.5.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
+==================================================
+END SOURCE: android/app/build.gradle.kts
+==================================================
+
+==================================================
+FILE PATH: android/app/proguard-rules.pro
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+# JNI entry points are looked up by name from native code.
+-keep class com.detailedcapture.app.Core { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+
+==================================================
+END SOURCE: android/app/proguard-rules.pro
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/cpp/CMakeLists.txt
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+cmake_minimum_required(VERSION 3.18)
+project(dcjni CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_BUILD_TYPE Release)
+# bound compile parallelism (memory): the core includes a large header-only JSON library
+set_property(GLOBAL PROPERTY JOB_POOLS dc_compile=4)
+set(CMAKE_JOB_POOL_COMPILE dc_compile)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core ${CMAKE_CURRENT_BINARY_DIR}/dcore)
+add_library(dcjni SHARED jni.cpp)
+target_link_libraries(dcjni dcore log)
+target_link_options(dcjni PRIVATE "-Wl,-z,max-page-size=16384")
+
+==================================================
+END SOURCE: android/app/src/main/cpp/CMakeLists.txt
+==================================================
+
+==================================================
+FILE PATH: android/build.gradle.kts
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+plugins {
+    id("com.android.application") version "8.13.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.2.10" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
+}
+
+==================================================
+END SOURCE: android/build.gradle.kts
+==================================================
+
+==================================================
+FILE PATH: android/gradle.properties
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
+org.gradle.workers.max=3
+org.gradle.daemon=false
+kotlin.daemon.jvmargs=-Xmx1024m
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+kotlin.code.style=official
+
+==================================================
+END SOURCE: android/gradle.properties
+==================================================
+
+==================================================
+FILE PATH: android/gradle/wrapper/gradle-wrapper.properties
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.3-all.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+==================================================
+END SOURCE: android/gradle/wrapper/gradle-wrapper.properties
+==================================================
+
+==================================================
+FILE PATH: android/gradlew
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+#!/bin/sh
+
+#
+# Copyright © 2015-2021 the original authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+##############################################################################
+#
+#   Gradle start up script for POSIX generated by Gradle.
+#
+#   Important for running:
+#
+#   (1) You need a POSIX-compliant shell to run this script. If your /bin/sh is
+#       noncompliant, but you have some other compliant shell such as ksh or
+#       bash, then to run this script, type that shell name before the whole
+#       command line, like:
+#
+#           ksh Gradle
+#
+#       Busybox and similar reduced shells will NOT work, because this script
+#       requires all of these POSIX shell features:
+#         * functions;
+#         * expansions «$var», «${var}», «${var:-default}», «${var+SET}»,
+#           «${var#prefix}», «${var%suffix}», and «$( cmd )»;
+#         * compound commands having a testable exit status, especially «case»;
+#         * various built-in commands including «command», «set», and «ulimit».
+#
+#   Important for patching:
+#
+#   (2) This script targets any POSIX shell, so it avoids extensions provided
+#       by Bash, Ksh, etc; in particular arrays are avoided.
+#
+#       The "traditional" practice of packing multiple parameters into a
+#       space-separated string is a well documented source of bugs and security
+#       problems, so this is (mostly) avoided, by progressively accumulating
+#       options in "$@", and eventually passing that to Java.
+#
+#       Where the inherited environment variables (DEFAULT_JVM_OPTS, JAVA_OPTS,
+#       and GRADLE_OPTS) rely on word-splitting, this is performed explicitly;
+#       see the in-line comments for details.
+#
+#       There are tweaks for specific operating systems such as AIX, CygWin,
+#       Darwin, MinGW, and NonStop.
+#
+#   (3) This script is generated from the Groovy template
+#       https://github.com/gradle/gradle/blob/HEAD/platforms/jvm/plugins-application/src/main/resources/org/gradle/api/internal/plugins/unixStartScript.txt
+#       within the Gradle project.
+#
+#       You can find Gradle at https://github.com/gradle/gradle/.
+#
+##############################################################################
+
+# Attempt to set APP_HOME
+
+# Resolve links: $0 may be a link
+app_path=$0
+
+# Need this for daisy-chained symlinks.
+while
+    APP_HOME=${app_path%"${app_path##*/}"}  # leaves a trailing /; empty if no leading path
+    [ -h "$app_path" ]
+do
+    ls=$( ls -ld "$app_path" )
+    link=${ls#*' -> '}
+    case $link in             #(
+      /*)   app_path=$link ;; #(
+      *)    app_path=$APP_HOME$link ;;
+    esac
+done
+
+# This is normally unused
+# shellcheck disable=SC2034
+APP_BASE_NAME=${0##*/}
+# Discard cd standard output in case $CDPATH is set (https://github.com/gradle/gradle/issues/25036)
+APP_HOME=$( cd -P "${APP_HOME:-./}" > /dev/null && printf '%s\n' "$PWD" ) || exit
+
+# Use the maximum available, or set MAX_FD != -1 to use that value.
+MAX_FD=maximum
+
+warn () {
+    echo "$*"
+} >&2
+
+die () {
+    echo
+    echo "$*"
+    echo
+    exit 1
+} >&2
+
+# OS specific support (must be 'true' or 'false').
+cygwin=false
+msys=false
+darwin=false
+nonstop=false
+case "$( uname )" in                #(
+  CYGWIN* )         cygwin=true  ;; #(
+  Darwin* )         darwin=true  ;; #(
+  MSYS* | MINGW* )  msys=true    ;; #(
+  NONSTOP* )        nonstop=true ;;
+esac
+
+CLASSPATH="\\\"\\\""
+
+
+# Determine the Java command to use to start the JVM.
+if [ -n "$JAVA_HOME" ] ; then
+    if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
+        # IBM's JDK on AIX uses strange locations for the executables
+        JAVACMD=$JAVA_HOME/jre/sh/java
+    else
+        JAVACMD=$JAVA_HOME/bin/java
+    fi
+    if [ ! -x "$JAVACMD" ] ; then
+        die "ERROR: JAVA_HOME is set to an invalid directory: $JAVA_HOME
+
+Please set the JAVA_HOME variable in your environment to match the
+location of your Java installation."
+    fi
+else
+    JAVACMD=java
+    if ! command -v java >/dev/null 2>&1
+    then
+        die "ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.
+
+Please set the JAVA_HOME variable in your environment to match the
+location of your Java installation."
+    fi
+fi
+
+# Increase the maximum file descriptors if we can.
+if ! "$cygwin" && ! "$darwin" && ! "$nonstop" ; then
+    case $MAX_FD in #(
+      max*)
+        # In POSIX sh, ulimit -H is undefined. That's why the result is checked to see if it worked.
+        # shellcheck disable=SC2039,SC3045
+        MAX_FD=$( ulimit -H -n ) ||
+            warn "Could not query maximum file descriptor limit"
+    esac
+    case $MAX_FD in  #(
+      '' | soft) :;; #(
+      *)
+        # In POSIX sh, ulimit -n is undefined. That's why the result is checked to see if it worked.
+        # shellcheck disable=SC2039,SC3045
+        ulimit -n "$MAX_FD" ||
+            warn "Could not set maximum file descriptor limit to $MAX_FD"
+    esac
+fi
+
+# Collect all arguments for the java command, stacking in reverse order:
+#   * args from the command line
+#   * the main class name
+#   * -classpath
+#   * -D...appname settings
+#   * --module-path (only if needed)
+#   * DEFAULT_JVM_OPTS, JAVA_OPTS, and GRADLE_OPTS environment variables.
+
+# For Cygwin or MSYS, switch paths to Windows format before running java
+if "$cygwin" || "$msys" ; then
+    APP_HOME=$( cygpath --path --mixed "$APP_HOME" )
+    CLASSPATH=$( cygpath --path --mixed "$CLASSPATH" )
+
+    JAVACMD=$( cygpath --unix "$JAVACMD" )
+
+    # Now convert the arguments - kludge to limit ourselves to /bin/sh
+    for arg do
+        if
+            case $arg in                                #(
+              -*)   false ;;                            # don't mess with options #(
+              /?*)  t=${arg#/} t=/${t%%/*}              # looks like a POSIX filepath
+                    [ -e "$t" ] ;;                      #(
+              *)    false ;;
+            esac
+        then
+            arg=$( cygpath --path --ignore --mixed "$arg" )
+        fi
+        # Roll the args list around exactly as many times as the number of
+        # args, so each arg winds up back in the position where it started, but
+        # possibly modified.
+        #
+        # NB: a `for` loop captures its iteration list before it begins, so
+        # changing the positional parameters here affects neither the number of
+        # iterations, nor the values presented in `arg`.
+        shift                   # remove old arg
+        set -- "$@" "$arg"      # push replacement arg
+    done
+fi
+
+
+# Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
+DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
+
+# Collect all arguments for the java command:
+#   * DEFAULT_JVM_OPTS, JAVA_OPTS, and optsEnvironmentVar are not allowed to contain shell fragments,
+#     and any embedded shellness will be escaped.
+#   * For example: A user cannot expect ${Hostname} to be expanded, as it is an environment variable and will be
+#     treated as '${Hostname}' itself on the command line.
+
+set -- \
+        "-Dorg.gradle.appname=$APP_BASE_NAME" \
+        -classpath "$CLASSPATH" \
+        -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" \
+        "$@"
+
+# Stop when "xargs" is not available.
+if ! command -v xargs >/dev/null 2>&1
+then
+    die "xargs is not available"
+fi
+
+# Use "xargs" to parse quoted args.
+#
+# With -n1 it outputs one arg per line, with the quotes and backslashes removed.
+#
+# In Bash we could simply go:
+#
+#   readarray ARGS < <( xargs -n1 <<<"$var" ) &&
+#   set -- "${ARGS[@]}" "$@"
+#
+# but POSIX shell has neither arrays nor command substitution, so instead we
+# post-process each arg (as a line of input to sed) to backslash-escape any
+# character that might be a shell metacharacter, then use eval to reverse
+# that process (while maintaining the separation between arguments), and wrap
+# the whole thing up as a single "set" statement.
+#
+# This will of course break if any of these variables contains a newline or
+# an unmatched quote.
+#
+
+eval "set -- $(
+        printf '%s\n' "$DEFAULT_JVM_OPTS $JAVA_OPTS $GRADLE_OPTS" |
+        xargs -n1 |
+        sed ' s~[^-[:alnum:]+,./:=@_]~\\&~g; ' |
+        tr '\n' ' '
+    )" '"$@"'
+
+exec "$JAVACMD" "$@"
+
+==================================================
+END SOURCE: android/gradlew
+==================================================
+
+==================================================
+FILE PATH: android/gradlew.bat
+LANGUAGE: Windows batch
+BEGIN SOURCE
+==================================================
+@rem
+@rem Copyright 2015 the original author or authors.
+@rem
+@rem Licensed under the Apache License, Version 2.0 (the "License");
+@rem you may not use this file except in compliance with the License.
+@rem You may obtain a copy of the License at
+@rem
+@rem      https://www.apache.org/licenses/LICENSE-2.0
+@rem
+@rem Unless required by applicable law or agreed to in writing, software
+@rem distributed under the License is distributed on an "AS IS" BASIS,
+@rem WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+@rem See the License for the specific language governing permissions and
+@rem limitations under the License.
+@rem
+@rem SPDX-License-Identifier: Apache-2.0
+@rem
+
+@if "%DEBUG%"=="" @echo off
+@rem ##########################################################################
+@rem
+@rem  Gradle startup script for Windows
+@rem
+@rem ##########################################################################
+
+@rem Set local scope for the variables with windows NT shell
+if "%OS%"=="Windows_NT" setlocal
+
+set DIRNAME=%~dp0
+if "%DIRNAME%"=="" set DIRNAME=.
+@rem This is normally unused
+set APP_BASE_NAME=%~n0
+set APP_HOME=%DIRNAME%
+
+@rem Resolve any "." and ".." in APP_HOME to make it shorter.
+for %%i in ("%APP_HOME%") do set APP_HOME=%%~fi
+
+@rem Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
+set DEFAULT_JVM_OPTS="-Xmx64m" "-Xms64m"
+
+@rem Find java.exe
+if defined JAVA_HOME goto findJavaFromJavaHome
+
+set JAVA_EXE=java.exe
+%JAVA_EXE% -version >NUL 2>&1
+if %ERRORLEVEL% equ 0 goto execute
+
+echo. 1>&2
+echo ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH. 1>&2
+echo. 1>&2
+echo Please set the JAVA_HOME variable in your environment to match the 1>&2
+echo location of your Java installation. 1>&2
+
+goto fail
+
+:findJavaFromJavaHome
+set JAVA_HOME=%JAVA_HOME:"=%
+set JAVA_EXE=%JAVA_HOME%/bin/java.exe
+
+if exist "%JAVA_EXE%" goto execute
+
+echo. 1>&2
+echo ERROR: JAVA_HOME is set to an invalid directory: %JAVA_HOME% 1>&2
+echo. 1>&2
+echo Please set the JAVA_HOME variable in your environment to match the 1>&2
+echo location of your Java installation. 1>&2
+
+goto fail
+
+:execute
+@rem Setup the command line
+
+set CLASSPATH=
+
+
+@rem Execute Gradle
+"%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" -jar "%APP_HOME%\gradle\wrapper\gradle-wrapper.jar" %*
+
+:end
+@rem End local scope for the variables with windows NT shell
+if %ERRORLEVEL% equ 0 goto mainEnd
+
+:fail
+rem Set variable GRADLE_EXIT_CONSOLE if you need the _script_ return code instead of
+rem the _cmd.exe /c_ return code!
+set EXIT_CODE=%ERRORLEVEL%
+if %EXIT_CODE% equ 0 set EXIT_CODE=1
+if not ""=="%GRADLE_EXIT_CONSOLE%" exit %EXIT_CODE%
+exit /b %EXIT_CODE%
+
+:mainEnd
+if "%OS%"=="Windows_NT" endlocal
+
+:omega
+
+==================================================
+END SOURCE: android/gradlew.bat
+==================================================
+
+==================================================
+FILE PATH: android/settings.gradle.kts
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "DetailedCapture"
+include(":app")
+
+==================================================
+END SOURCE: android/settings.gradle.kts
+==================================================
+
+==================================================
+FILE PATH: core/CMakeLists.txt
+LANGUAGE: Text/configuration
+BEGIN SOURCE
+==================================================
+cmake_minimum_required(VERSION 3.18)
+project(dcore CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# OpenCV: Android builds use the OpenCV Android SDK package (OpenCV_DIR); host builds link the minimal static
+# build produced by scripts/build_opencv_host.sh directly.
+find_package(ZLIB REQUIRED)
+if(ANDROID)
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs features2d flann calib3d)
+else()
+  set(OCV_HOST "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/opencv-host")
+  set(OpenCV_INCLUDE_DIRS "${OCV_HOST}/include/opencv4")
+  set(OpenCV_LIBS
+    ${OCV_HOST}/lib/libopencv_calib3d.a ${OCV_HOST}/lib/libopencv_features2d.a ${OCV_HOST}/lib/libopencv_flann.a
+    ${OCV_HOST}/lib/libopencv_imgcodecs.a ${OCV_HOST}/lib/libopencv_imgproc.a ${OCV_HOST}/lib/libopencv_core.a
+    ${OCV_HOST}/lib/opencv4/3rdparty/liblibjpeg-turbo.a ${OCV_HOST}/lib/opencv4/3rdparty/liblibpng.a
+    ${OCV_HOST}/lib/opencv4/3rdparty/liblibtiff.a ${OCV_HOST}/lib/opencv4/3rdparty/liblibwebp.a dl pthread)
+endif()
+
+add_library(dcore STATIC
+  src/geom.cpp src/meta.cpp src/imageio.cpp src/features.cpp src/ba.cpp src/project.cpp
+  src/registrar.cpp src/compose.cpp src/export.cpp src/viewer_html.cpp src/api.cpp)
+target_include_directories(dcore PUBLIC include ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(dcore PUBLIC ${OpenCV_LIBS} ZLIB::ZLIB)
+target_compile_options(dcore PRIVATE -Wall -Wno-unused-function -Wno-sign-compare)
+
+if(NOT ANDROID)
+  find_package(Threads REQUIRED)
+  add_executable(dcap cli/main.cpp)
+  target_link_libraries(dcap dcore Threads::Threads)
+  add_executable(dcore_tests tests/tests.cpp)
+  target_link_libraries(dcore_tests dcore Threads::Threads)
+endif()
+
+==================================================
+END SOURCE: core/CMakeLists.txt
+==================================================
+
+==================================================
+FILE PATH: scripts/adbui.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+#!/usr/bin/env python3
+"""Tiny adb UI driver used for emulator verification (no extra dependencies).
+
+  adbui.py shot <out.png>
+  adbui.py dump                       # list visible texts / ids / descriptions with centres
+  adbui.py tap <text|id:tag|desc:...> # tap first matching node
+  adbui.py wait <text|id:tag> [secs]
+  adbui.py xy <x> <y>
+"""
+import os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5590")
+
+
+def adb(*a, binary=False):
+    r = subprocess.run(["adb", "-s", SERIAL, *a], capture_output=True)
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def nodes():
+    for _ in range(4):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml")
+        try:
+            root = ET.fromstring(xml)
+            break
+        except ET.ParseError:
+            time.sleep(0.5)
+    else:
+        return []
+    out = []
+    for n in root.iter("node"):
+        b = re.findall(r"\d+", n.get("bounds", ""))
+        if len(b) != 4:
+            continue
+        x0, y0, x1, y1 = map(int, b)
+        out.append({"text": n.get("text", ""), "id": n.get("resource-id", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", ""),
+                    "x": (x0 + x1) // 2, "y": (y0 + y1) // 2, "b": (x0, y0, x1, y1), "enabled": n.get("enabled") == "true", "clickable": n.get("clickable") == "true"})
+    return out
+
+
+def find(q, ns=None):
+    ns = ns if ns is not None else nodes()
+    if not q.startswith("id:") and not q.startswith("desc:"):
+        for n in ns:  # exact text match wins over substring match
+            if n["text"].strip().lower() == q.lower():
+                return n
+    for n in ns:
+        if q.startswith("id:"):
+            if n["id"] == q[3:] or n["id"].endswith("/" + q[3:]):
+                return n
+        elif q.startswith("desc:"):
+            if q[5:].lower() in n["desc"].lower():
+                return n
+        elif q.lower() in n["text"].lower() and n["text"]:
+            return n
+    return None
+
+
+def tap(q, timeout=8):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        n = find(q)
+        if n:
+            adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
+            return n
+        time.sleep(0.6)
+    raise SystemExit(f"not found: {q}")
+
+
+def wait(q, timeout=30):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        n = find(q)
+        if n:
+            return n
+        time.sleep(1.0)
+    raise SystemExit(f"timeout waiting for: {q}")
+
+
+def shot(path):
+    open(path, "wb").write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+if __name__ == "__main__":
+    c = sys.argv[1]
+    if c == "shot":
+        shot(sys.argv[2])
+    elif c == "dump":
+        for n in nodes():
+            if n["text"] or n["desc"] or (n["id"] and "android:id" not in n["id"]):
+                print(f'{n["x"]:5d},{n["y"]:5d}  text={n["text"][:70]!r} id={n["id"]!r} desc={n["desc"]!r} en={n["enabled"]}')
+    elif c == "tap":
+        print(tap(sys.argv[2]))
+    elif c == "wait":
+        print(wait(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 30))
+    elif c == "xy":
+        adb("shell", "input", "tap", sys.argv[2], sys.argv[3])
+
+==================================================
+END SOURCE: scripts/adbui.py
+==================================================
+
+==================================================
+FILE PATH: scripts/build_opencv_host.sh
+LANGUAGE: Shell
+BEGIN SOURCE
+==================================================
+#!/usr/bin/env bash
+# Builds a minimal static OpenCV 4.12.0 for the Linux host (used by the core CLI, tests and evaluation).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/third_party/opencv-src/opencv-4.12.0"
+BLD="$ROOT/third_party/build-host"
+DST="$ROOT/third_party/opencv-host"
+JOBS="${JOBS:-6}"
+cmake -S "$SRC" -B "$BLD" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DST" \
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_LIST=core,imgproc,imgcodecs,features2d,flann,calib3d \
+  -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF \
+  -DBUILD_JAVA=OFF -DBUILD_opencv_python3=OFF -DBUILD_opencv_python2=OFF \
+  -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF \
+  -DWITH_GTK=OFF -DWITH_QT=OFF -DWITH_V4L=OFF -DWITH_1394=OFF -DWITH_OPENEXR=OFF \
+  -DWITH_JASPER=OFF -DWITH_OPENJPEG=OFF -DWITH_WEBP=ON -DWITH_TIFF=ON -DWITH_PNG=ON -DWITH_JPEG=ON \
+  -DBUILD_JPEG=ON -DBUILD_PNG=ON -DBUILD_TIFF=ON -DBUILD_WEBP=ON -DBUILD_ZLIB=ON \
+  -DWITH_PROTOBUF=OFF -DWITH_LAPACK=OFF -DWITH_EIGEN=OFF -DWITH_TBB=OFF -DWITH_OPENMP=OFF \
+  -DWITH_AVIF=OFF -DWITH_JPEGXL=OFF -DWITH_GDAL=OFF -DWITH_IMGCODEC_HDR=OFF -DWITH_IMGCODEC_SUNRASTER=OFF \
+  -DWITH_IMGCODEC_PXM=OFF -DWITH_IMGCODEC_PFM=OFF -DWITH_IMGCODEC_GIF=OFF \
+  -DOPENCV_GENERATE_PKGCONFIG=OFF -DCV_TRACE=OFF
+cmake --build "$BLD" -j "$JOBS"
+cmake --install "$BLD" >/dev/null
+echo "OpenCV host install: $DST"
+
+==================================================
+END SOURCE: scripts/build_opencv_host.sh
+==================================================
+
+==================================================
+FILE PATH: scripts/emulator_e2e.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+#!/usr/bin/env python3
+"""Drives the real app on an emulator/device through the whole workflow and saves screenshots as evidence.
+
+  ANDROID_SERIAL=emulator-5590 scripts/emulator_e2e.py <set_dir> <evidence_dir> [--apk path] [--steps a,b,c]
+
+Steps (default: all): install, import, register, fuse, viewer, edits, export, restart, camera, permission
+The script only uses adb (input taps, uiautomator dumps, screencaps, logcat): it sees what a user would see.
+"""
+import argparse, glob, json, os, re, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import adbui
+from adbui import adb, tap, wait, find, nodes, shot
+
+PKG = "com.detailedcapture.app"
+log = []
+
+
+def note(msg):
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    log.append(line)
+
+
+def text_of(q):
+    n = find(q)
+    return n["text"] if n else None
+
+
+def texts():
+    return [n["text"] for n in nodes() if n["text"]]
+
+
+def wait_gone(q, timeout=600):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if not find(q):
+            return time.time() - t0
+        time.sleep(1.5)
+    raise SystemExit(f"timeout: {q} still visible")
+
+
+def allow_notifications():
+    """The app asks for the notification permission (progress while in background) the first time a fusion starts."""
+    time.sleep(2)
+    n = find("id:permission_allow_button")
+    if n:
+        adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
+        note("notification permission prompt shown on first Fuse: allowed")
+        time.sleep(1.5)
+
+
+def launch():
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    time.sleep(4)
+
+
+def pick_all(skip="\0", want=99):
+    subprocess.run([os.path.join(os.path.dirname(__file__), "pick_all.py"), skip, str(want)], check=True)
+
+
+def app_files():
+    return f"/sdcard/Android/data/{PKG}/files"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("set_dir")
+    ap.add_argument("evidence")
+    ap.add_argument("--apk", default="")
+    ap.add_argument("--steps", default="install,import,register,fuse,viewer,edits,export,packages,restart,camera,permission")
+    a = ap.parse_args()
+    steps = a.steps.split(",")
+    ev = a.evidence
+    os.makedirs(ev, exist_ok=True)
+    S = lambda name: shot(os.path.join(ev, name))
+    stamp = time.strftime("%H%M%S")
+    timing = {}
+
+    if "install" in steps:
+        if a.apk:
+            note("install: " + adb("install", "-r", a.apk).strip().splitlines()[-1])
+        adb("shell", "pm", "clear", PKG)
+        # fresh, uniquely named files every run: replacing a file under an old name leaves a stale MediaStore row
+        # (wrong size => the system picker hands out a truncated stream)
+        adb("shell", "rm -rf /sdcard/Pictures/dc_* /sdcard/Pictures/dcwave* /sdcard/DCIM/* /sdcard/Pictures/.thumbnails")
+        adb("shell", "content", "delete", "--uri", "content://media/external/images/media")
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+        time.sleep(3)
+        left = adb("shell", "content", "query", "--uri", "content://media/external/images/media", "--projection", "_display_name")
+        note("gallery before the run: " + left.strip()[:200])
+        adb("shell", "mkdir", "-p", f"/sdcard/Pictures/dc_{stamp}")
+        # only the overview is in the gallery at first, so that the system picker cannot offer anything else
+        ov = sorted(glob.glob(os.path.join(a.set_dir, "overview.*")))[0]
+        tmp = "/tmp/dc_overview_" + os.path.basename(ov)
+        subprocess.run(["cp", ov, tmp]); os.utime(tmp, None)   # byte-identical copy with a unique file time
+        adb("push", tmp, f"/sdcard/Pictures/dc_{stamp}/{stamp}_" + os.path.basename(ov))
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+        time.sleep(4)
+        note("pushed the overview")
+
+    if "import" in steps:
+        launch()
+        S("01_home_empty.png")
+        tap("id:new_project"); time.sleep(1.5)
+        S("02_new_project_sheet.png")
+        tap("Import overview photo"); time.sleep(4)
+        ns = [n for n in nodes() if n["desc"].startswith("Photo taken")]
+        ov_desc = ns[0]["desc"]
+        adb("shell", "input", "tap", str(ns[0]["x"]), str(ns[0]["y"]))
+        wait("id:capture_map", 90); time.sleep(2)
+        S("03_project_overview_only.png")
+        note("overview imported: " + str(text_of("id:coverage_text")))
+        files = sorted(glob.glob(os.path.join(a.set_dir, "closeup_*")) + glob.glob(os.path.join(a.set_dir, "x_*")))
+        for f in files:
+            adb("push", f, f"/sdcard/Pictures/dc_{stamp}/{stamp}_" + os.path.basename(f))
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+        time.sleep(5)
+        note(f"pushed {len(files)} close-ups")
+        tap("id:btn_import"); time.sleep(4)
+        t0 = time.time()
+        pick_all(ov_desc, len(files))
+        time.sleep(3)
+        S("04_importing_closeups.png")
+
+    if "register" in steps:
+        t0 = time.time()
+        time.sleep(5)
+        wait_gone("Cancel", 900)
+        timing["import_and_register_s"] = round(time.time() - t0, 1)
+        time.sleep(2)
+        S("05_capture_map_registered.png")
+        note("after registration: " + " | ".join(t for t in texts() if "verified" in t or "rejected" in t or "uncertain" in t))
+        # inspect a rejected frame, if any (red-bordered thumbnails are not identifiable via uiautomator: open the first three)
+        strip = find("id:filmstrip")
+        if strip:
+            for i in range(3):
+                adb("shell", "input", "tap", str(strip["b"][0] + 90 + i * 185), str(strip["y"]))
+                time.sleep(2.5)
+                st = text_of("id:frame_status")
+                S(f"06_frame_{i}_{(st or 'unknown').lower().replace(' ', '_')}.png")
+                note(f"frame {i}: status={st}; " + " / ".join(t[2:90] for t in texts() if t.startswith("• ")))
+                adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1.5)
+
+    if "fuse" in steps:
+        tap("id:btn_fuse"); t0 = time.time(); allow_notifications(); time.sleep(4)
+        S("07_fusing_progress.png")
+        note("fusing: " + " | ".join(t for t in texts() if "%" in t or "tiles" in t.lower() or "/" in t)[:200])
+        wait("id:btn_view", 1800)
+        timing["fuse_s"] = round(time.time() - t0, 1)
+        S("08_fused.png")
+        note(f"fused in {timing['fuse_s']} s (includes re-check)")
+
+    if "viewer" in steps:
+        tap("id:btn_view"); time.sleep(5)
+        S("09_viewer_fit.png")
+        note("viewer: " + str(text_of("id:viewer_dims")))
+        v = find("id:viewer")
+        cx, cy = v["x"] - 60, v["y"] - 120   # a detailed part of the picture
+        for _ in range(3):   # double-tap zoom x3
+            adb("shell", "input", "tap", str(cx), str(cy)); time.sleep(0.12); adb("shell", "input", "tap", str(cx), str(cy)); time.sleep(2.0)
+        time.sleep(3)
+        S("10_viewer_zoomed.png")
+        note("zoom label: " + " | ".join(t for t in texts() if "output pixels" in t))
+        tap("id:mode_Compare"); time.sleep(5)
+        S("11_compare_split.png")
+        tap("id:mode_Sources"); time.sleep(3)
+        S("12_sources_overlay.png")
+        adb("shell", "input", "tap", str(cx), str(cy)); time.sleep(3)
+        S("13_source_inspect_sheet.png")
+        note("inspect: " + " | ".join(t for t in texts() if t.startswith("From ") or t.startswith("Overview only") or t.startswith("Sampled")))
+        if find("View the original pixels"):
+            tap("View the original pixels"); time.sleep(5)
+            S("14_original_pixels_100pct.png")
+            note("source view: " + " | ".join(t for t in texts() if "source pixels" in t or "Original pixels" in t))
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        else:
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+        tap("id:mode_Detail"); time.sleep(3)
+        S("15_detail_map.png")
+        tap("id:btn_info"); time.sleep(2)
+        S("16_result_details.png")
+        note("details: " + " | ".join(texts())[:400])
+        tap("Close"); time.sleep(1)
+
+    if "edits" in steps:
+        adb("shell", "input", "swipe", "900", str(find("id:mode_View")["y"]), "200", str(find("id:mode_View")["y"]), "300"); time.sleep(1.5)
+        tap("id:mode_Rotate"); time.sleep(2)
+        tap("id:btn_rot90"); time.sleep(4)
+        d1 = text_of("id:viewer_dims")
+        S("17_rotated_90.png")
+        tap("id:btn_undo"); time.sleep(3)
+        d2 = text_of("id:viewer_dims")
+        tap("id:btn_redo"); time.sleep(3)
+        d3 = text_of("id:viewer_dims")
+        tap("id:btn_undo"); time.sleep(3)
+        note(f"rotate/undo/redo dims: {d1} -> {d2} -> {d3}")
+        tap("id:mode_Crop"); time.sleep(3)
+        v = find("id:viewer")
+        # the image is shown at 80 % of the fit size in crop mode: its top-left corner handle is 10 % in from the left
+        vw = v["b"][2] - v["b"][0]
+        if text_of("id:viewer_dims") != d2:   # start from an un-cropped, un-rotated image
+            tap("Reset"); time.sleep(2)
+        dims = re.findall(r"\d+", text_of("id:viewer_dims") or "4 3")
+        img_h = vw * 0.8 * int(dims[1]) / max(1, int(dims[0]))
+        hx, hy = v["b"][0] + vw * 0.1, v["y"] - img_h / 2
+        adb("shell", "input", "swipe", str(int(hx)), str(int(hy)), str(int(hx + 260)), str(int(hy + 180)), "700"); time.sleep(3)
+        d_tl = text_of("id:viewer_dims")
+        # second corner: bottom-right handle, dragged inwards; the first adjustment must be kept
+        bx, by = v["b"][0] + vw * 0.9, v["y"] + img_h / 2
+        adb("shell", "input", "swipe", str(int(bx)), str(int(by)), str(int(bx - 220)), str(int(by - 150)), "700"); time.sleep(3)
+        d_br = text_of("id:viewer_dims")
+        # third: move the whole rectangle
+        adb("shell", "input", "swipe", str(int(v["x"])), str(int(v["y"])), str(int(v["x"] - 60)), str(int(v["y"] - 40)), "600"); time.sleep(3)
+        S("18_crop.png")
+        note(f"crop: top-left drag -> {d_tl}; then bottom-right drag -> {d_br}; after moving the rectangle -> {text_of('id:viewer_dims')}")
+        tap("id:btn_undo"); time.sleep(2); tap("id:btn_undo"); time.sleep(2)
+        note("after two undos (bottom-right + move): " + str(text_of("id:viewer_dims")))
+        tap("id:mode_ColorM"); time.sleep(2)
+        S("19_colour_controls.png")
+        tap("id:btn_undo"); time.sleep(2)
+        note("after undo of crop dims: " + str(text_of("id:viewer_dims")))
+
+    if "export" in steps:
+        tap("id:btn_export"); time.sleep(2)
+        S("20_export_sheet.png")
+        tap("PNG — lossless"); t0 = time.time(); time.sleep(3)
+        wait("Export ready", 900)
+        timing["export_png_s"] = round(time.time() - t0, 1)
+        S("21_export_ready.png")
+        note("export: " + " | ".join(t for t in texts() if "px" in t or ".png" in t))
+        tap("Share"); time.sleep(4)
+        S("22_native_share_sheet.png")
+        note("share sheet: " + " | ".join(texts())[:200])
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        if find("Close"):
+            tap("Close")
+        out = adb("shell", "ls", "-la", app_files() + "/exports/")
+        note("exports dir:\n" + out)
+        pngs = re.findall(r"(\S+\.png)", out)
+        if pngs:
+            local = os.path.join(ev, "exported_from_device.png")
+            adb("pull", app_files() + "/exports/" + pngs[-1], local)
+            note("pulled " + pngs[-1] + f" ({os.path.getsize(local)} bytes)")
+
+    if "packages" in steps:
+        # tile package (Deep Zoom + offline viewer) and portable project archive, checked on the host afterwards
+        if not find("id:btn_export"):
+            tap("id:btn_view"); time.sleep(4)
+        tap("id:btn_export"); time.sleep(2)
+        tap("Tile package (.zip)"); t0 = time.time(); time.sleep(3)
+        wait("Export ready", 1800)
+        timing["tile_package_s"] = round(time.time() - t0, 1)
+        S("50_tile_package_ready.png")
+        note("tile package: " + " | ".join(t for t in texts() if "pyramid" in t or ".zip" in t))
+        tap("Close"); time.sleep(1)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        tap("desc:More"); time.sleep(1.5)
+        tap("Export project archive"); t0 = time.time(); time.sleep(3)
+        wait("Export ready", 1800)
+        timing["project_archive_s"] = round(time.time() - t0, 1)
+        S("51_project_archive_ready.png")
+        note("project archive: " + " | ".join(t for t in texts() if "archive" in t.lower() or ".zip" in t))
+        tap("Close"); time.sleep(1)
+        out = adb("shell", "ls", "-la", app_files() + "/exports/")
+        note("exports dir:\n" + out)
+        for name in re.findall(r"(\S+\.zip)", out):
+            adb("pull", app_files() + "/exports/" + name, os.path.join(ev, "tiles_package.zip" if "-tiles-" in name else "project_archive.dcap.zip"))
+
+    if "restart" in steps:
+        # start a fusion, kill the process mid-way, relaunch, resume
+        if not find("id:btn_fuse"):
+            # already fused: make the result stale by excluding the first close-up
+            if not find("id:capture_map"):
+                adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+            strip = find("id:filmstrip")
+            adb("shell", "input", "tap", str(strip["b"][0] + 90), str(strip["y"])); time.sleep(3)
+            if find("id:btn_exclude"):
+                tap("id:btn_exclude"); time.sleep(2)
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(3)
+            wait_gone("Cancel", 600); time.sleep(2)
+            S("23_stale_after_exclude.png")
+            note("stale: " + " | ".join(t for t in texts() if "out of date" in t or "excluded" in t)[:200])
+        tap("id:btn_fuse"); allow_notifications()
+        t0 = time.time()
+        seen = ""
+        while time.time() - t0 < 1500:
+            tt = " | ".join(texts())
+            m = re.search(r"(\d+) / (\d+)", tt)
+            if "Rendering detail tiles" in tt and m and int(m.group(1)) >= max(4, int(m.group(2)) // 6):
+                seen = m.group(0)
+                break
+            if find("id:btn_view"):
+                break
+            time.sleep(0.5)
+        S("24_before_kill.png")
+        note(f"killing the process while rendering (progress {seen or 'not caught: fusion finished first'})")
+        adb("shell", "am", "force-stop", PKG); time.sleep(2)
+        launch(); time.sleep(3)
+        S("25_relaunched_home.png")
+        first = [n for n in nodes() if n["text"].startswith("Capture ")]
+        adb("shell", "input", "tap", str(first[0]["x"]), str(first[0]["y"])); time.sleep(6)
+        S("26_interrupted_banner.png")
+        note("after restart: " + " | ".join(t for t in texts() if "interrupted" in t.lower() or "Resume" in t or "out of date" in t or "verified" in t)[:300])
+        if find("Resume"):
+            tap("Resume"); t0 = time.time(); time.sleep(5)
+            S("27_resuming.png")
+            note("resuming: " + " | ".join(t for t in texts() if "/" in t or "Rendering" in t)[:120])
+            wait("id:btn_view", 3000)
+            timing["resume_s"] = round(time.time() - t0, 1)
+            S("28_resumed_done.png")
+            note(f"resumed and finished in {timing['resume_s']} s")
+        else:
+            note("no Resume banner (nothing was interrupted)")
+
+    if "camera" in steps:
+        adb("shell", "pm", "grant", PKG, "android.permission.CAMERA")
+        tap("id:btn_capture"); time.sleep(7)
+        S("30_camera_closeup.png")
+        note("camera guidance: " + str(text_of("id:guidance")))
+        tap("id:shutter"); time.sleep(8)
+        S("31_camera_after_shot.png")
+        note("camera flash text: " + str(text_of("id:camera_flash")))
+        tap("Done"); time.sleep(3)
+        wait_gone("Cancel", 600); time.sleep(2)
+        S("32_project_after_camera_shot.png")
+        note("after camera shot: " + " | ".join(t for t in texts() if "verified" in t or "rejected" in t or "uncertain" in t))
+
+    if "permission" in steps:
+        adb("shell", "pm", "revoke", PKG, "android.permission.CAMERA"); time.sleep(1)
+        launch(); time.sleep(2)
+        first = [n for n in nodes() if n["text"].startswith("Capture ")]
+        if first:
+            adb("shell", "input", "tap", str(first[0]["x"]), str(first[0]["y"])); time.sleep(4)
+        tap("id:btn_capture"); time.sleep(3)
+        S("40_permission_dialog.png")
+        deny = find("Don") or find("Deny")
+        if deny:
+            adb("shell", "input", "tap", str(deny["x"]), str(deny["y"])); time.sleep(2)
+        S("41_permission_denied_screen.png")
+        note("denied screen: " + " | ".join(texts())[:300])
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    json.dump({"timing": timing, "log": log}, open(os.path.join(ev, "e2e_log.json"), "w"), indent=1)
+    note("timing: " + json.dumps(timing))
+
+
+if __name__ == "__main__":
+    main()
+
+==================================================
+END SOURCE: scripts/emulator_e2e.py
+==================================================
+
+==================================================
+FILE PATH: scripts/fetch_deps.sh
+LANGUAGE: Shell
+BEGIN SOURCE
+==================================================
+#!/usr/bin/env bash
+# Downloads the third-party pieces that are not kept in the repository (one-time, needs internet).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DL="$ROOT/third_party/dl"
+mkdir -p "$DL"
+cd "$DL"
+fetch() { [ -f "$2" ] || curl -fL --retry 3 -o "$2" "$1"; }
+fetch https://github.com/opencv/opencv/releases/download/4.12.0/opencv-4.12.0-android-sdk.zip opencv-4.12.0-android-sdk.zip
+fetch https://github.com/opencv/opencv/archive/refs/tags/4.12.0.tar.gz opencv-4.12.0.tar.gz
+[ -d "$ROOT/third_party/opencv-android/OpenCV-android-sdk" ] || { mkdir -p "$ROOT/third_party/opencv-android"; unzip -q opencv-4.12.0-android-sdk.zip -d "$ROOT/third_party/opencv-android"; }
+[ -d "$ROOT/third_party/opencv-src/opencv-4.12.0" ] || { mkdir -p "$ROOT/third_party/opencv-src"; tar xzf opencv-4.12.0.tar.gz -C "$ROOT/third_party/opencv-src"; }
+sha256sum opencv-4.12.0-android-sdk.zip opencv-4.12.0.tar.gz
+echo "Dependencies ready. Host tools: scripts/build_opencv_host.sh ; Android: cd android && ./gradlew :app:assembleRelease"
+
+==================================================
+END SOURCE: scripts/fetch_deps.sh
+==================================================
+
+==================================================
+FILE PATH: scripts/pick_all.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+#!/usr/bin/env python3
+"""Selects every photo in the open Android photo picker except those whose description contains SKIP, then taps Done."""
+import re, sys, time
+sys.path.insert(0, __file__.rsplit("/", 1)[0]); import adbui
+skip = sys.argv[1] if len(sys.argv) > 1 else "\0"
+want = int(sys.argv[2]) if len(sys.argv) > 2 else 99
+def count(ns):
+    for n in ns:
+        m = re.match(r"(\d+) photos? or videos? selected", n["desc"])
+        if m: return int(m.group(1))
+    return 0
+adbui.adb("shell", "input", "swipe", "540", "620", "540", "200", "300"); time.sleep(1.2)   # expand the sheet
+stale = 0
+while stale < 2:
+    ns = adbui.nodes(); c0 = count(ns); progressed = False
+    for n in [n for n in ns if n["desc"].startswith("Photo taken") and skip not in n["desc"] and 330 < n["y"] < 1980]:
+        if count(adbui.nodes()) >= want: break
+        before = count(adbui.nodes())
+        adbui.adb("shell", "input", "tap", str(n["x"]), str(n["y"])); time.sleep(0.5)
+        after = count(adbui.nodes())
+        if after < before:  # was already selected: undo the deselect
+            adbui.adb("shell", "input", "tap", str(n["x"]), str(n["y"])); time.sleep(0.5)
+        elif after > before: progressed = True
+    if count(adbui.nodes()) >= want: break
+    stale = 0 if progressed else stale + 1
+    adbui.adb("shell", "input", "swipe", "540", "1700", "540", "700", "700"); time.sleep(1.5)
+print("selected", count(adbui.nodes()))
+adbui.tap("Done")
+
+==================================================
+END SOURCE: scripts/pick_all.py
+==================================================
+

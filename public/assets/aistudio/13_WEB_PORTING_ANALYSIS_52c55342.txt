@@ -1,0 +1,17 @@
+DETAILED CAPTURE WEB PORTING ANALYSIS
+Evidence labels: CONFIRMED = present in archive source/docs. INFERENCE = engineering assessment, not built or tested here.
+
+CONFIRMED: The project is a native Android app with Kotlin/Jetpack Compose and C++17/OpenCV 4.12.0 core. Android calls core via JNI (android/app/src/main/cpp/jni.cpp; core/src/api.cpp). The core is also built as a Linux CLI and test executable (core/CMakeLists.txt, README.md).
+CONFIRMED: core/src/features.cpp and registrar.cpp implement matching/registration; compose.cpp implements fusion; imageio.cpp, export.cpp and viewer_html.cpp implement I/O, tiled rendering/export and offline viewing. See original source in sections 04 to 06.
+CONFIRMED: Android UI, camera, lifecycle, share/save and project flows reside in android/app/src/main. Native file paths and commands occur across the JNI/API boundary. The README describes capture, verification, fuse, viewer, editing, measurement and export flows.
+CONFIRMED: README.md limits the subject to flat, static, textured scenes; 8-bit channels; no generative enhancement; no physical-device verification. Keep these limits in the web product.
+
+INFERENCE: The platform-neutral C++ functions could be candidates for Emscripten/WebAssembly, but this archive provides no Emscripten build or browser test. OpenCV 4.12 components and zlib, filesystem APIs, threads and native image codecs need a cross-compile and link audit. Check memory growth and browser limits using real large images.
+INFERENCE: Replace JNI with a small browser-facing binding that keeps the same core command semantics and explicit request/response/error/progress contracts. Do not carry JNI or Android path assumptions into WebAssembly.
+INFERENCE: File input/output can use browser File/Blob APIs with an Emscripten virtual filesystem or streaming abstraction. Persistent projects may use OPFS or IndexedDB; permissions, quota, eviction, ZIP import/export and cancellation need practical tests.
+INFERENCE: Move CPU-intensive registration, fusion and export to Web Workers so the interface stays responsive. Check WebAssembly threads and cross-origin isolation on the selected host; a single-thread fallback may be needed.
+INFERENCE: OpenCV.js could replace selected image primitives, but algorithm-level fidelity needs comparison against the original C++ tests and evaluation datasets. It is not a drop-in replacement for the project's registrar, fusion and source-selection behavior.
+INFERENCE: Browser camera access requires HTTPS and user permission. Device-specific Android CameraX features such as focus/exposure lock, lens choice, RAW+JPEG and automatic capture may differ or be unavailable across browsers. Reassess each feature empirically.
+INFERENCE: Hostinger compatibility depends on the hosting product, MIME configuration for .wasm, worker/static asset delivery, HTTPS, storage and cross-origin isolation headers. No Hostinger deployment was performed.
+
+TEST RISKS: compile/link compatibility; OpenCV and zlib size; memory pressure and 32-bit Wasm address space; long-running task cancellation; very large exports; browser storage quotas; camera variation; feature parity; output equivalence; dataset licences and attribution.

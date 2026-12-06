@@ -1,0 +1,948 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Camera,
+  Check,
+  CheckCircle2,
+  Cpu,
+  ImagePlus,
+  Layers,
+  PanelLeft,
+  PanelRight,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { engineBridge } from '../engine/EngineBridge';
+import { createEmptyEdits, commitFusionResultAtomic, computeInputHash, loadProjectHistory, pushProjectHistory, saveProject, saveProjectHistory } from '../storage/projectDb';
+import { deleteBlob } from '../storage/opfs';
+import { useBlobUrl } from '../hooks/useBlobUrl';
+import { fmtBytes, fmtDims, fmtNum, fmtPct, getDict, translateReason, translateStatus } from '../i18n/translations';
+import type {
+  AppSettings,
+  CoverageGap,
+  FrameRecord,
+  Language,
+  ManualPair,
+  ProjectEdits,
+  ProjectRecord,
+  SourceOverride,
+  WorkerProgress,
+} from '../types/project';
+import { ingestFrameFile } from '../utils/frameImport';
+import { generateSampleDataset } from '../utils/sampleGenerator';
+import { CameraCaptureModal } from '../features/capture/CameraCaptureModal';
+import { CoverageCanvas } from '../features/coverage/CoverageCanvas';
+import { EditorPanel } from '../features/editor/EditorPanel';
+import { ExportDialog } from '../features/export/ExportDialog';
+import { ManualAlignView } from '../features/registration/ManualAlignView';
+import { DeepZoomViewer } from '../features/viewer/DeepZoomViewer';
+
+export type WorkspaceMode = 'coverage' | 'manual' | 'viewer' | 'compare' | 'sourcemap' | 'edit';
+
+interface Props {
+  lang: Language;
+  appSettings: AppSettings;
+  project: ProjectRecord;
+  exportSignal?: number;
+  onProjectUpdated: (p: ProjectRecord) => void;
+  onBack: () => void;
+  onToast: (kind: 'info' | 'success' | 'warning' | 'error', text: string) => void;
+}
+
+const FrameThumbRow: React.FC<{
+  frame: FrameRecord;
+  selected: boolean;
+  lang: Language;
+  onSelect: () => void;
+}> = ({ frame, selected, lang, onSelect }) => {
+  const thumbUrl = useBlobUrl(frame.thumbKey ?? frame.blobKey);
+  const status = frame.reg?.status ?? 'pending';
+  const statusColor =
+    frame.role === 'overview'
+      ? 'text-sky-600 dark:text-sky-400'
+      : status === 'verified'
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : status === 'manual'
+          ? 'text-sky-600 dark:text-sky-400'
+          : status === 'uncertain'
+            ? 'text-amber-600 dark:text-amber-400'
+            : status === 'rejected'
+              ? 'text-red-600 dark:text-red-400'
+              : 'text-slate-500';
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`w-full text-start flex items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
+        selected
+          ? 'border-sky-500 bg-sky-500/10'
+          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+      }`}
+    >
+      <div className="w-11 h-9 rounded bg-slate-200 dark:bg-slate-900 overflow-hidden shrink-0 border border-slate-300/60 dark:border-slate-700/60">
+        {thumbUrl && (
+          <img src={thumbUrl} alt={frame.name} className="w-full h-full object-cover" />
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+          {frame.name}
+        </div>
+        <div className="text-[11px] font-mono tabular-nums text-slate-500 truncate">
+          {frame.role === 'overview' ? (
+            <span className={statusColor}>{fmtDims(frame.meta.width, frame.meta.height)}</span>
+          ) : (
+            <>
+              <span className={statusColor}>{translateStatus(status, lang)}</span>
+              {frame.reg?.effGain !== undefined && (
+                <span> · {fmtNum(frame.reg.effGain, 1)}x</span>
+              )}
+              {!frame.included && <span> · Off</span>}
+            </>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+};
+
+export const WorkspacePage: React.FC<Props> = ({
+  lang,
+  appSettings,
+  project,
+  exportSignal = 0,
+  onProjectUpdated,
+  onBack,
+  onToast,
+}) => {
+  const dict = getDict(lang);
+  const [mode, setMode] = useState<WorkspaceMode>(project.result ? 'viewer' : 'coverage');
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(
+    project.frames.find((f) => f.role === 'closeup' && !f.removed)?.id ?? project.frames[0]?.id ?? null
+  );
+  const [frameFilter, setFrameFilter] = useState<'all' | 'verified' | 'issues'>('all');
+  const [progress, setProgress] = useState<WorkerProgress | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [targetGap, setTargetGap] = useState<CoverageGap | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    if (exportSignal > 0) setExportOpen(true);
+  }, [exportSignal]);
+
+  // Mobile responsive drawers
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+
+  // Edit undo/redo history flags
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    void loadProjectHistory(project.id).then((h) => {
+      setCanUndo(h.past.length > 0);
+      setCanRedo(h.future.length > 0);
+    });
+  }, [project.id]);
+
+  const ovFrame = useMemo(() => project.frames.find((f) => f.role === 'overview'), [project.frames]);
+  const closeups = useMemo(
+    () => project.frames.filter((f) => f.role === 'closeup' && !f.removed),
+    [project.frames]
+  );
+  const filteredCloseups = useMemo(() => {
+    return closeups.filter((f) => {
+      const st = f.reg?.status ?? 'pending';
+      if (frameFilter === 'verified') return st === 'verified' || st === 'manual';
+      if (frameFilter === 'issues') return st === 'uncertain' || st === 'rejected' || st === 'pending';
+      return true;
+    });
+  }, [closeups, frameFilter]);
+
+  const selectedFrame = useMemo(
+    () => project.frames.find((f) => f.id === selectedFrameId && !f.removed) ?? closeups[0] ?? ovFrame,
+    [project.frames, selectedFrameId, closeups, ovFrame]
+  );
+
+  const verifiedCount = closeups.filter(
+    (f) => f.included && (f.reg?.status === 'verified' || f.reg?.status === 'manual')
+  ).length;
+
+  const persist = async (next: ProjectRecord) => {
+    const saved = await saveProject(next);
+    onProjectUpdated(saved);
+    return saved;
+  };
+
+  const handleAddFiles = async (files: FileList | File[], hintGap?: CoverageGap | null) => {
+    const arr = Array.from(files);
+    if (arr.length === 0) return;
+    const hint = hintGap ? { x: hintGap.x, y: hintGap.y, w: hintGap.w, h: hintGap.h } : undefined;
+    const added: FrameRecord[] = [];
+    for (const file of arr) {
+      try {
+        const { frame, warnings } = await ingestFrameFile(project.id, file, 'closeup', hint);
+        added.push(frame);
+        warnings.forEach((w) => onToast('warning', w));
+      } catch (err) {
+        onToast('error', err instanceof Error ? err.message : `Failed to add ${file.name}`);
+      }
+    }
+    if (added.length > 0) {
+      const next = await persist({ ...project, frames: [...project.frames, ...added] });
+      setSelectedFrameId(added[added.length - 1].id);
+      onToast('success', `Added ${added.length} close-up photo(s).`);
+      void next;
+    }
+  };
+
+  const handleLoadSampleSet = async () => {
+    try {
+      const { closeups: sampleFiles } = await generateSampleDataset(true);
+      await handleAddFiles(sampleFiles);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to generate samples.');
+    }
+  };
+
+  const handleRegister = async () => {
+    if (!ovFrame || closeups.length === 0) {
+      onToast('warning', lang === 'ar' ? 'أضف لقطات قريبة أولاً.' : 'Add at least one close-up frame first.');
+      return;
+    }
+    try {
+      setProgress({ stage: 'Preparing images', stageIndex: 1, totalStages: 9, fraction: 0.02 });
+      const res = await engineBridge.registerProject(
+        project,
+        (p) => setProgress(p),
+        (id) => setActiveJobId(id)
+      );
+      const updatedFrames = project.frames.map((f) => ({
+        ...f,
+        quality: res.qualities[f.id] ?? f.quality,
+        reg: f.role === 'closeup' ? res.registrations[f.id] ?? f.reg : f.reg,
+      }));
+      await persist({
+        ...project,
+        status: 'registered',
+        frames: updatedFrames,
+        coverage: res.coverage,
+        planaritySuspect: res.planaritySuspect,
+      });
+      onToast('success', lang === 'ar' ? 'اكتمل التحليل والمحاذاة.' : 'Analysis and registration complete.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Registration failed';
+      if (msg === 'JOB_CANCELLED') {
+        onToast('info', 'Job cancelled.');
+      } else {
+        onToast('error', msg);
+      }
+    } finally {
+      setProgress(null);
+      setActiveJobId(null);
+    }
+  };
+
+  const handleFuse = async (projOverride?: ProjectRecord) => {
+    const targetProj = projOverride ?? project;
+    const readyCount = targetProj.frames.filter(
+      (f) => f.role === 'closeup' && !f.removed && f.included && (f.reg?.status === 'verified' || f.reg?.status === 'manual')
+    ).length;
+    if (readyCount === 0) {
+      onToast('warning', lang === 'ar' ? 'يجب توثيق لقطة واحدة على الأقل قبل الدمج.' : 'Register or manually align at least 1 frame before fusing.');
+      return;
+    }
+    try {
+      const inputHash = computeInputHash(targetProj.frames, targetProj.edits.overrides, targetProj.settings);
+      setProgress({ stage: 'Starting fusion', stageIndex: 6, totalStages: 9, fraction: 0.02 });
+      const bundle = await engineBridge.fuseProject(
+        targetProj,
+        inputHash,
+        (p) => setProgress(p),
+        (id) => setActiveJobId(id)
+      );
+      const committed = await commitFusionResultAtomic(targetProj, bundle.manifest, bundle.tiles);
+      onProjectUpdated(committed);
+      setMode('viewer');
+      onToast('success', `${bundle.manifest.width}×${bundle.manifest.height} px pyramid built.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Fusion failed';
+      if (msg === 'JOB_CANCELLED') {
+        onToast('info', 'Fusion cancelled.');
+      } else {
+        onToast('error', msg);
+      }
+    } finally {
+      setProgress(null);
+      setActiveJobId(null);
+    }
+  };
+
+  const handleManualApply = async (frameId: string, pairs: ManualPair[], refine: boolean) => {
+    try {
+      setProgress({ stage: 'Applying manual alignment', stageIndex: 4, totalStages: 9, fraction: 0.5 });
+      const { reg, coverage } = await engineBridge.applyManualAlignment(project, frameId, pairs, refine, (p) =>
+        setProgress(p)
+      );
+      const nextFrames = project.frames.map((f) =>
+        f.id === frameId ? { ...f, manualPoints: pairs, reg } : f
+      );
+      await persist({ ...project, status: 'registered', frames: nextFrames, coverage });
+      setMode('coverage');
+      onToast('success', 'Manual alignment applied.');
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Manual alignment failed');
+    } finally {
+      setProgress(null);
+    }
+  };
+
+  const handleEditsUpdate = (nextEdits: ProjectEdits, recordHistory = true) => {
+    if (recordHistory) {
+      void pushProjectHistory(project.id, project.edits).then((h) => {
+        setCanUndo(h.past.length > 0);
+        setCanRedo(false);
+      });
+    }
+    const updated: ProjectRecord = { ...project, edits: nextEdits };
+    onProjectUpdated(updated);
+    if (appSettings.autosave) {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => {
+        void saveProject(updated);
+      }, 450);
+    }
+  };
+
+  const handleUndo = async () => {
+    const h = await loadProjectHistory(project.id);
+    if (h.past.length === 0) return;
+    const prev = h.past[h.past.length - 1];
+    const nextStack = {
+      projectId: project.id,
+      past: h.past.slice(0, -1),
+      future: [structuredClone(project.edits), ...h.future],
+    };
+    await saveProjectHistory(nextStack);
+    setCanUndo(nextStack.past.length > 0);
+    setCanRedo(nextStack.future.length > 0);
+    await persist({ ...project, edits: prev });
+  };
+
+  const handleRedo = async () => {
+    const h = await loadProjectHistory(project.id);
+    if (h.future.length === 0) return;
+    const nextEdit = h.future[0];
+    const nextStack = {
+      projectId: project.id,
+      past: [...h.past, structuredClone(project.edits)],
+      future: h.future.slice(1),
+    };
+    await saveProjectHistory(nextStack);
+    setCanUndo(nextStack.past.length > 0);
+    setCanRedo(nextStack.future.length > 0);
+    await persist({ ...project, edits: nextEdit });
+  };
+
+  const updateSelectedFrame = async (patch: Partial<FrameRecord>) => {
+    if (!selectedFrame) return;
+    const nextFrames = project.frames.map((f) => (f.id === selectedFrame.id ? { ...f, ...patch } : f));
+    await persist({ ...project, frames: nextFrames });
+  };
+
+  const removeSelectedFrame = async () => {
+    if (!selectedFrame || selectedFrame.role === 'overview') return;
+    const nextFrames = project.frames.filter((f) => f.id !== selectedFrame.id);
+    await deleteBlob(selectedFrame.blobKey);
+    if (selectedFrame.thumbKey) await deleteBlob(selectedFrame.thumbKey);
+    await persist({ ...project, frames: nextFrames });
+    setSelectedFrameId(nextFrames.find((f) => f.role === 'closeup')?.id ?? ovFrame?.id ?? null);
+  };
+
+  const framesSidebarContent = (
+    <div className="flex flex-col h-full">
+      <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{dict.backToProjects}</span>
+          </button>
+          <span className="text-xs font-semibold truncate max-w-[140px]">{project.name}</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="inline-flex items-center justify-center gap-1 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">
+            <ImagePlus className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <span>{dict.addCloseups}</span>
+            <input
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff"
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files) void handleAddFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setTargetGap(null);
+              setCameraOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Camera className="w-3.5 h-3.5 shrink-0" />
+            <span>{dict.captureGuided}</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleLoadSampleSet()}
+          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+          <span>{dict.loadSampleSet}</span>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {ovFrame && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-500">{dict.overviewSection}</div>
+            <FrameThumbRow
+              frame={ovFrame}
+              selected={selectedFrame?.id === ovFrame.id}
+              lang={lang}
+              onSelect={() => setSelectedFrameId(ovFrame.id)}
+            />
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-500">
+              {dict.closeupsSection} ({closeups.length})
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px]">
+            {(['all', 'verified', 'issues'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFrameFilter(f)}
+                className={`py-1 rounded-md font-medium transition-colors ${
+                  frameFilter === f
+                    ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                {f === 'all' ? dict.filterAll : f === 'verified' ? dict.filterVerified : dict.filterIssues}
+              </button>
+            ))}
+          </div>
+
+          {filteredCloseups.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">{dict.noCloseupsYet}</p>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredCloseups.map((cf) => (
+                <FrameThumbRow
+                  key={cf.id}
+                  frame={cf}
+                  selected={selectedFrame?.id === cf.id}
+                  lang={lang}
+                  onSelect={() => {
+                    setSelectedFrameId(cf.id);
+                    setLeftDrawerOpen(false);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <button
+          type="button"
+          disabled={!!progress || closeups.length === 0}
+          onClick={() => void handleRegister()}
+          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-white py-2 text-xs font-semibold transition-colors"
+        >
+          {dict.registerAction}
+        </button>
+        <button
+          type="button"
+          disabled={!!progress || verifiedCount === 0}
+          onClick={() => void handleFuse()}
+          className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white py-2 text-xs font-semibold transition-colors"
+        >
+          {project.result?.stale ? dict.recomputeAction : dict.fuseAction}
+        </button>
+      </div>
+    </div>
+  );
+
+  const inspectorContent = (
+    <div className="flex flex-col h-full overflow-y-auto p-4 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">{dict.inspectorTitle}</h2>
+        {rightDrawerOpen && (
+          <button
+            type="button"
+            onClick={() => setRightDrawerOpen(false)}
+            aria-label={dict.cancel}
+            className="p-1 rounded lg:hidden"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {!selectedFrame ? (
+        <p className="text-xs text-slate-500">{dict.selectFramePrompt}</p>
+      ) : (
+        <div className="space-y-4 text-xs">
+          <div className="space-y-1">
+            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 break-words">
+              {selectedFrame.name}
+            </div>
+            <div className="font-mono tabular-nums text-slate-500">
+              {fmtDims(selectedFrame.meta.width, selectedFrame.meta.height)} · {fmtBytes(selectedFrame.meta.fileSize)}
+            </div>
+            {selectedFrame.meta.exif.model && (
+              <div className="text-slate-500 truncate">
+                {selectedFrame.meta.exif.make} {selectedFrame.meta.exif.model}
+                {selectedFrame.meta.exif.focalLength ? ` · ${selectedFrame.meta.exif.focalLength}mm` : ''}
+                {selectedFrame.meta.exif.iso ? ` · ISO ${selectedFrame.meta.exif.iso}` : ''}
+              </div>
+            )}
+          </div>
+
+          {/* Quality Telemetry */}
+          {selectedFrame.quality && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <div className="flex justify-between font-mono tabular-nums">
+                <span className="text-slate-500">{dict.focusSharpness}</span>
+                <span>
+                  {selectedFrame.quality.sharpSigma > 0 ? `${fmtNum(selectedFrame.quality.sharpSigma, 2)} px` : 'N/A'}
+                </span>
+              </div>
+              <div className="flex justify-between font-mono tabular-nums">
+                <span className="text-slate-500">{dict.exposureLuma}</span>
+                <span>
+                  {fmtPct(selectedFrame.quality.meanLuma, 0)} · Glare {fmtPct(selectedFrame.quality.glareFrac, 1)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Close-up Registration Details */}
+          {selectedFrame.role === 'closeup' && selectedFrame.reg && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">Status</span>
+                <span className="font-semibold">{translateStatus(selectedFrame.reg.status, lang)}</span>
+              </div>
+
+              {selectedFrame.reg.effGain !== undefined && (
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span className="text-slate-500">{dict.detailGainLabel}</span>
+                  <span>{fmtNum(selectedFrame.reg.effGain, 2)}x</span>
+                </div>
+              )}
+              {selectedFrame.reg.rmsPx !== undefined && selectedFrame.reg.rmsPx > 0 && (
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span className="text-slate-500">{dict.reprojError}</span>
+                  <span>{fmtNum(selectedFrame.reg.rmsPx, 2)} px</span>
+                </div>
+              )}
+              {selectedFrame.reg.zncc !== undefined && selectedFrame.reg.zncc >= -1 && (
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span className="text-slate-500">{dict.denseSimilarity}</span>
+                  <span>{fmtNum(selectedFrame.reg.zncc, 2)}</span>
+                </div>
+              )}
+              {selectedFrame.reg.nInliers !== undefined && (
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span className="text-slate-500">{dict.inlierMatches}</span>
+                  <span>{fmtNum(selectedFrame.reg.nInliers)} / {fmtNum(selectedFrame.reg.nMatches ?? 0)}</span>
+                </div>
+              )}
+
+              {selectedFrame.reg.reasons.length > 0 && (
+                <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                  <div className="font-medium text-slate-600 dark:text-slate-300">{dict.reasonsLabel}</div>
+                  {selectedFrame.reg.reasons.map((r) => (
+                    <p key={r} className="text-amber-700 dark:text-amber-300 leading-snug">
+                      {translateReason(r, lang)}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {selectedFrame.reg.warnings.length > 0 && (
+                <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                  <div className="font-medium text-slate-600 dark:text-slate-300">{dict.warningsLabel}</div>
+                  {selectedFrame.reg.warnings.map((w) => (
+                    <p key={w} className="text-slate-500 dark:text-slate-400 leading-snug">
+                      {translateReason(w, lang)}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {selectedFrame.role === 'closeup' && (
+            <div className="space-y-2">
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 cursor-pointer">
+                <span>{selectedFrame.included ? dict.includeFrame : dict.excludeFrame}</span>
+                <input
+                  type="checkbox"
+                  checked={selectedFrame.included}
+                  onChange={(e) => void updateSelectedFrame({ included: e.target.checked })}
+                  className="accent-sky-600"
+                />
+              </label>
+
+              {(selectedFrame.reg?.status === 'uncertain' || selectedFrame.reg?.status === 'rejected') && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const forced = {
+                      ...selectedFrame,
+                      forceAccept: true,
+                      reg: selectedFrame.reg
+                        ? { ...selectedFrame.reg, status: 'verified' as const }
+                        : undefined,
+                    };
+                    const nextFrames = project.frames.map((f) => (f.id === selectedFrame.id ? forced : f));
+                    await persist({ ...project, frames: nextFrames });
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 py-1.5 font-medium"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{dict.forceAccept}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('manual');
+                  setRightDrawerOpen(false);
+                }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 py-1.5 font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                {dict.openManualAlign}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void removeSelectedFrame()}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-300 dark:border-red-900/60 text-red-600 dark:text-red-400 py-1.5 font-medium hover:bg-red-50 dark:hover:bg-red-950/30"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{dict.removeFrame}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer.files?.length) {
+          void handleAddFiles(e.dataTransfer.files);
+        }
+      }}
+      className="flex-1 flex flex-col min-h-0 relative"
+    >
+      {/* Mode & Drawer Bar */}
+      <div className="px-3 lg:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="flex items-center gap-1.5 lg:hidden shrink-0">
+          <button
+            type="button"
+            onClick={() => setLeftDrawerOpen((v) => !v)}
+            aria-label="Toggle frames drawer"
+            className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+        </div>
+
+        <nav aria-label="Workspace modes" className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0">
+          {(
+            [
+              { id: 'coverage', label: dict.modeCoverage },
+              { id: 'manual', label: dict.modeManual },
+              { id: 'viewer', label: dict.modeViewer },
+              { id: 'compare', label: dict.modeCompare },
+              { id: 'sourcemap', label: dict.modeSourceMap },
+              { id: 'edit', label: dict.modeEdit },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id)}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                mode === m.id
+                  ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setRightDrawerOpen((v) => !v)}
+            aria-label="Toggle frame inspector"
+            className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+          >
+            <PanelRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Warning Banners */}
+      {(project.planaritySuspect || project.result?.stale) && (
+        <div className="px-4 py-2 border-b border-amber-300/60 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {project.result?.stale ? dict.staleBanner : dict.planarityBanner}
+            </span>
+          </div>
+          {project.result?.stale && (
+            <button
+              type="button"
+              disabled={!!progress}
+              onClick={() => void handleFuse()}
+              className="rounded-md bg-amber-600 hover:bg-amber-500 text-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap"
+            >
+              {dict.recomputeAction}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Main 3-Pane Studio */}
+      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        {/* Left Sidebar (Desktop) */}
+        <aside className="hidden lg:flex w-72 border-e border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex-col shrink-0">
+          {framesSidebarContent}
+        </aside>
+
+        {/* Left Drawer (Mobile) */}
+        {leftDrawerOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden flex">
+            <div className="w-72 max-w-[85vw] bg-white dark:bg-[#0f1623] border-e border-slate-200 dark:border-slate-800 h-full shadow-2xl">
+              {framesSidebarContent}
+            </div>
+            <button
+              type="button"
+              aria-label="Close frames drawer"
+              onClick={() => setLeftDrawerOpen(false)}
+              className="flex-1 bg-black/40"
+            />
+          </div>
+        )}
+
+        {/* Center Canvas Stage */}
+        <section className="flex-1 flex flex-col min-w-0 min-h-0">
+          {mode === 'coverage' && (
+            <CoverageCanvas
+              lang={lang}
+              overviewFrame={ovFrame}
+              frames={project.frames}
+              coverage={project.coverage}
+              selectedFrameId={selectedFrame?.id ?? null}
+              onSelectFrame={(id) => setSelectedFrameId(id)}
+              onOpenManual={(id) => {
+                setSelectedFrameId(id);
+                setMode('manual');
+              }}
+              onCaptureGap={(gap) => {
+                setTargetGap(gap);
+                setCameraOpen(true);
+              }}
+            />
+          )}
+
+          {mode === 'manual' && (
+            <ManualAlignView
+              lang={lang}
+              overviewFrame={ovFrame}
+              closeupFrame={selectedFrame?.role === 'closeup' ? selectedFrame : closeups[0]}
+              busy={!!progress}
+              onApply={handleManualApply}
+            />
+          )}
+
+          {(mode === 'viewer' || mode === 'compare' || mode === 'sourcemap') && (
+            <DeepZoomViewer
+              lang={lang}
+              project={project}
+              mode={mode}
+              onGoCoverage={() => setMode('coverage')}
+              onAddOverride={async (ov: SourceOverride) => {
+                const nextEdits = { ...project.edits, overrides: [...project.edits.overrides, ov] };
+                const saved = await persist({ ...project, edits: nextEdits });
+                await handleFuse(saved);
+              }}
+              onClearOverrides={async () => {
+                const nextEdits = { ...project.edits, overrides: [] };
+                const saved = await persist({ ...project, edits: nextEdits });
+                await handleFuse(saved);
+              }}
+              onOpenFrameInspector={(fid) => setSelectedFrameId(fid)}
+            />
+          )}
+
+          {mode === 'edit' && (
+            <EditorPanel
+              lang={lang}
+              project={project}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onUpdateEdits={handleEditsUpdate}
+              onUndo={() => void handleUndo()}
+              onRedo={() => void handleRedo()}
+              onResetEdits={() => handleEditsUpdate(createEmptyEdits(), true)}
+              onUpdateCalibration={(cal) => void persist({ ...project, calibration: cal })}
+              onUpdateMeasurements={(list) => void persist({ ...project, measurements: list })}
+            />
+          )}
+        </section>
+
+        {/* Right Inspector Sidebar (Desktop) */}
+        <aside className="hidden lg:flex w-72 border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex-col shrink-0">
+          {inspectorContent}
+        </aside>
+
+        {/* Right Drawer (Mobile) */}
+        {rightDrawerOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden flex justify-end">
+            <button
+              type="button"
+              aria-label="Close inspector drawer"
+              onClick={() => setRightDrawerOpen(false)}
+              className="flex-1 bg-black/40"
+            />
+            <div className="w-72 max-w-[85vw] bg-white dark:bg-[#0f1623] border-s border-slate-200 dark:border-slate-800 h-full shadow-2xl">
+              {inspectorContent}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Status & Real Worker Progress Bar */}
+      <footer className="h-9 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] px-4 flex items-center justify-between gap-4 text-xs shrink-0">
+        {progress ? (
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <Cpu className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <span className="font-medium truncate">
+              {progress.stage} ({progress.stageIndex}/{progress.totalStages})
+              {progress.detail ? ` · ${progress.detail}` : ''}
+            </span>
+            <div className="flex-1 max-w-xs h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-sky-500 transition-transform duration-150"
+                style={{ width: `${Math.round(progress.fraction * 100)}%` }}
+              />
+            </div>
+            <span className="font-mono tabular-nums">{Math.round(progress.fraction * 100)}%</span>
+            {activeJobId && (
+              <button
+                type="button"
+                onClick={() => engineBridge.cancelJob(activeJobId)}
+                className="rounded border border-red-400/50 px-2 py-0.5 text-[11px] text-red-600 dark:text-red-300"
+              >
+                {dict.cancelJob}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between w-full gap-4 text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            <span className="truncate">
+              {verifiedCount}/{closeups.length} {dict.status_verified}
+              {project.coverage ? ` · ${fmtPct(project.coverage.coveredFrac, 1)} covered` : ''}
+              {project.result ? ` · ${fmtDims(project.result.width, project.result.height)} (${fmtNum(project.result.stats.estimatedDetailMP, 1)} detail MP)` : ''}
+            </span>
+            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{dict.saved}</span>
+            </span>
+          </div>
+        )}
+      </footer>
+
+      {/* Drag-and-Drop Overlay */}
+      {dragOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 bg-sky-600/20 border-4 border-dashed border-sky-500 flex items-center justify-center">
+          <div className="rounded-xl bg-[#0b1120]/90 text-white px-6 py-4 text-sm font-semibold shadow-2xl flex items-center gap-2">
+            <Layers className="w-5 h-5 text-sky-400" />
+            <span>{dict.dropHint}</span>
+          </div>
+        </div>
+      )}
+
+      {cameraOpen && (
+        <CameraCaptureModal
+          lang={lang}
+          targetGap={targetGap}
+          overviewWidth={ovFrame?.meta.width}
+          overviewHeight={ovFrame?.meta.height}
+          onClose={() => {
+            setCameraOpen(false);
+            setTargetGap(null);
+          }}
+          onCaptured={(files) => {
+            setCameraOpen(false);
+            void handleAddFiles(files, targetGap);
+            setTargetGap(null);
+          }}
+        />
+      )}
+
+      <ExportDialog
+        open={exportOpen}
+        lang={lang}
+        appSettings={appSettings}
+        project={project}
+        onClose={() => setExportOpen(false)}
+        onToast={onToast}
+      />
+    </div>
+  );
+};

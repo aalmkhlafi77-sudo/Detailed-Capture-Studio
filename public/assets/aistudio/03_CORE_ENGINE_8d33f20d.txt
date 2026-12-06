@@ -1,0 +1,1678 @@
+==================================================
+FILE PATH: core/cli/main.cpp
+LANGUAGE: C++
+BEGIN SOURCE
+==================================================
+// dcap — command line front-end for the Detailed Capture core (same dispatcher the Android app uses).
+//   dcap <command> '<json args>' [--threads N] [--mem MB] [--quiet]
+#include "dc/project.h"
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: dcap <command> '<json args>' [--threads N] [--mem MB] [--quiet]\n");
+        return 2;
+    }
+    std::string cmd = argv[1], args = argc > 2 && argv[2][0] != '-' ? argv[2] : "{}";
+    dc::Ctx ctx;
+    ctx.threads = 4;
+    ctx.memoryBudgetMB = 1024;
+    bool quiet = false;
+    for (int i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--threads") && i + 1 < argc) ctx.threads = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--mem") && i + 1 < argc) ctx.memoryBudgetMB = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--quiet")) quiet = true;
+    }
+    if (!quiet)
+        ctx.progress = [](const std::string& stage, double f, const std::string& detail) {
+            fprintf(stderr, "\r[%5.1f%%] %-30s %-20s", f * 100, stage.c_str(), detail.c_str());
+            fflush(stderr);
+        };
+    std::string out = dc::apiCall(cmd, args, ctx);
+    if (!quiet) fprintf(stderr, "\n");
+    std::cout << out << std::endl;
+    return out.find("\"ok\":true") != std::string::npos ? 0 : 1;
+}
+
+==================================================
+END SOURCE: core/cli/main.cpp
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/ba.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Global refinement of the registration graph (homographies + optional shared radial distortion).
+#pragma once
+#include "common.h"
+#include "geom.h"
+
+namespace dc {
+
+struct BAFrame {
+    int w = 0, h = 0;
+    H3 H;           // undistorted frame -> canvas (initial value in, refined value out)
+    int group = -1; // lens group index (-1: no distortion parameter)
+};
+struct BAObs {
+    int i = -1, j = -1;  // frame indices; j == -1: anchor observation against the overview (pj in overview coords)
+    Pt pi, pj;
+    double w = 1;        // 1/sigma in the residual's pixel unit
+    double scale = 1;    // multiplies the canvas-space difference (pair obs: frame px per canvas px)
+};
+struct BAOptions {
+    int ovW = 0, ovH = 0;
+    int ovGroup = -1;       // lens group of the overview (-1: overview assumed distortion free)
+    bool solveK1 = false;
+    double huber = 2.0;
+    int maxIters = 40;
+};
+struct BAResult {
+    std::vector<double> k1;        // per group
+    double cost0 = 0, cost = 0;    // robust cost before / after
+    int iters = 0;
+    std::vector<double> obsRes;    // per observation residual norm (scaled px, unweighted)
+};
+// Minimises   sum_anchor rho(|H_i U_i(p) - U_0(q)|) + sum_pairs rho(scale * |H_i U_i(p) - H_j U_j(q)|)
+// with Levenberg-Marquardt. The overview is the fixed gauge (H_0 = I).
+BAResult bundleAdjust(std::vector<BAFrame>& frames, const std::vector<BAObs>& obs, int nGroups, std::vector<double> k1Init, const BAOptions& opt);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/ba.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/common.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Detailed Capture core — common types.
+//
+// COORDINATE CONVENTIONS (used everywhere in the core, the project file and the app):
+//  * All stored coordinates are CONTINUOUS: pixel (i, j) of a raster covers [i, i+1) x [j, j+1) and its
+//    centre is (i + 0.5, j + 0.5). OpenCV index coordinates (centre == integer) are converted at the call
+//    boundary only (see geom.h: toIndexConvention()).
+//  * "stored" coordinates: the raster as encoded in the file.
+//  * "oriented" coordinates: after applying the EXIF orientation (what a person sees). All frame coordinates in
+//    the project file are oriented, full-resolution, continuous.
+//  * "canvas" coordinates: the oriented overview after (optional) radial undistortion. Unit = one overview pixel.
+//  * "output" coordinates: canvas * S (S = output scale chosen from source sampling).
+//  * "export" coordinates: output after the reversible view edits (rot90, fine rotation, perspective, crop).
+#pragma once
+#include <opencv2/core.hpp>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "../../third_party/json.hpp"
+
+namespace dc {
+
+using json = nlohmann::json;
+
+constexpr const char* kCoreVersion = "1.0.0";
+
+struct Pt {
+    double x = 0, y = 0;
+};
+
+// 3x3 homography, row-major, continuous coordinates.
+struct H3 {
+    std::array<double, 9> m{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    static H3 identity() { return H3{}; }
+    static H3 scale(double sx, double sy) { return H3{{sx, 0, 0, 0, sy, 0, 0, 0, 1}}; }
+    static H3 translate(double tx, double ty) { return H3{{1, 0, tx, 0, 1, ty, 0, 0, 1}}; }
+    Pt apply(double x, double y) const {
+        double X = m[0] * x + m[1] * y + m[2], Y = m[3] * x + m[4] * y + m[5], Z = m[6] * x + m[7] * y + m[8];
+        return {X / Z, Y / Z};
+    }
+    Pt apply(Pt p) const { return apply(p.x, p.y); }
+    double w(double x, double y) const { return m[6] * x + m[7] * y + m[8]; }
+    H3 operator*(const H3& o) const {
+        H3 r;
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) {
+                double s = 0;
+                for (int k = 0; k < 3; k++) s += m[i * 3 + k] * o.m[k * 3 + j];
+                r.m[i * 3 + j] = s;
+            }
+        return r;
+    }
+    double det() const {
+        return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    }
+    H3 inverse() const;
+    H3 normalized() const;  // m[8] == 1 when possible
+    cv::Mat toCv() const { return cv::Mat(3, 3, CV_64F, const_cast<double*>(m.data())).clone(); }
+    static H3 fromCv(const cv::Mat& M);
+    json toJson() const { return json(m); }
+    static H3 fromJson(const json& j) {
+        H3 h;
+        for (int i = 0; i < 9; i++) h.m[i] = j.at(i).get<double>();
+        return h;
+    }
+};
+
+struct CancelledError : std::runtime_error {
+    CancelledError() : std::runtime_error("cancelled") {}
+};
+struct UserError : std::runtime_error {  // error with a plain-language message that is safe to show
+    std::string code;
+    UserError(const std::string& c, const std::string& msg) : std::runtime_error(msg), code(c) {}
+};
+
+// Progress + cancellation context handed through long operations.
+struct Ctx {
+    std::function<void(const std::string& stage, double fraction, const std::string& detail)> progress;
+    std::shared_ptr<std::atomic<bool>> cancel;
+    int threads = 2;          // worker threads for block rendering (thermal / memory bound)
+    int memoryBudgetMB = 512; // soft bound for decode caches + render buffers
+    void report(const std::string& stage, double f, const std::string& detail = "") const {
+        if (progress) progress(stage, f, detail);
+    }
+    bool cancelled() const { return cancel && cancel->load(); }
+    void check() const {
+        if (cancelled()) throw CancelledError();
+    }
+};
+
+inline double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+std::string nowIso();
+int64_t nowMs();
+void logf(const char* fmt, ...);
+void setLogSink(std::function<void(const std::string&)> sink);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/common.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/compose.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Composition internals shared between compose.cpp and export.cpp.
+#pragma once
+#include "project.h"
+#include <list>
+#include <mutex>
+
+namespace dc {
+
+// LRU cache of decoded images with a byte budget (thread safe; decoding is serialised).
+class ImageCache {
+   public:
+    explicit ImageCache(size_t budgetBytes) : budget_(budgetBytes) {}
+    std::shared_ptr<cv::Mat> get(const std::string& key, const std::function<cv::Mat()>& loader);
+    void clear();
+
+   private:
+    struct Entry {
+        std::string key;
+        std::shared_ptr<cv::Mat> img;
+        size_t bytes;
+    };
+    std::list<Entry> lru_;
+    size_t budget_, used_ = 0;
+    std::mutex mu_;
+};
+
+// Deep-Zoom (DZI) pyramid geometry: level `maxLevel` is full resolution, each lower level halves (ceil).
+struct Pyramid {
+    int w = 0, h = 0, tile = 512, maxLevel = 0;
+    Pyramid() = default;
+    Pyramid(int w_, int h_, int tile_ = 512) : w(w_), h(h_), tile(tile_) {
+        maxLevel = 0;
+        while ((1LL << maxLevel) < std::max(w, h)) maxLevel++;
+    }
+    int levelW(int L) const { return std::max(1, (int)(((long long)w + (1LL << (maxLevel - L)) - 1) >> (maxLevel - L))); }
+    int levelH(int L) const { return std::max(1, (int)(((long long)h + (1LL << (maxLevel - L)) - 1) >> (maxLevel - L))); }
+    int cols(int L) const { return (levelW(L) + tile - 1) / tile; }
+    int rows(int L) const { return (levelH(L) + tile - 1) / tile; }
+};
+std::string tilePath(const std::string& root, int level, int col, int row, const std::string& ext);
+// Builds all lower levels from an existing full-resolution level (2x2 area averaging). Skips tiles that exist.
+void buildLowerLevels(const std::string& root, const Pyramid& pyr, const std::string& ext, const Ctx& ctx, const std::string& stage, double p0, double p1);
+void writeDzi(const std::string& path, const Pyramid& pyr, const std::string& ext);
+// Reads an arbitrary rectangle of a pyramid level from tiles (8-bit BGR). Outside pixels are replicated.
+cv::Mat readPyramidRect(const std::string& root, const Pyramid& pyr, int level, cv::Rect r, const std::string& ext, ImageCache& cache);
+
+// View edits: output coordinates -> export coordinates.
+struct EditTransform {
+    H3 M;          // base output px -> export px (continuous)
+    int w = 0, h = 0;
+    bool identity = true;   // pure copy (no resampling at all)
+    bool integerOnly = true; // crop / 90-degree rotation only: exact pixel permutation
+    float color[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};  // affine on encoded RGB in [0,1]: rows R,G,B ; cols r,g,b,offset
+    bool hasColor = false;
+};
+EditTransform makeEditTransform(const json& edits, int outW, int outH);
+void colorMatrixFromEdits(const json& color, float m[12]);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/compose.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/features.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Quality analysis, scale-robust features, matching and robust pairwise geometry.
+#pragma once
+#include "common.h"
+#include "geom.h"
+
+namespace dc {
+
+// ---- per-frame quality ---------------------------------------------------------------------------------
+struct FrameQuality {
+    int gw = 0, gh = 0;
+    std::vector<float> sigmaMap;  // estimated optical blur sigma (native px) per cell; <0 where not measurable
+    double sharpSigma = -1;       // median over measurable cells (-1: no texture to measure)
+    double bestSigma = -1;        // 10th percentile (sharpest areas)
+    double texturedFrac = 0;      // fraction of cells with measurable texture
+    double clipHi = 0, clipLo = 0, meanLuma = 0, glareFrac = 0, noise = 0;
+    json toJson() const;
+    static FrameQuality fromJson(const json& j);
+    // blur sigma for a point in oriented frame coords (falls back to the frame median)
+    double sigmaAt(double x, double y, int w, int h) const;
+};
+FrameQuality analyzeQuality(const cv::Mat& bgr);
+// Effective-resolution factor in (0,1]: 1 for a critically sharp frame, lower when blur limits real detail.
+double sharpFactor(double sigma);
+constexpr double kSigmaRef = 0.9;
+// Effective detail of a close-up relative to the overview at one place: sampling ratio `s` (close-up px per
+// overview px) reduced by how much blurrier the close-up measures than the overview does there. Comparing with
+// the overview's own measurement makes the estimate independent of how soft the SUBJECT is.
+double detailGain(double s, double sigmaCloseup, double sigmaOverview);
+
+// ---- features --------------------------------------------------------------------------------------------
+struct Features {
+    int imgW = 0, imgH = 0;          // full-resolution oriented size the coordinates refer to
+    double workScale = 1;            // working px per full-res px used for extraction
+    std::vector<cv::Point2f> pts;    // continuous full-res oriented coords
+    std::vector<float> size, angle;  // keypoint diameter (full-res px), orientation (deg)
+    cv::Mat desc;                    // N x 128 CV_32F RootSIFT (unit L2 norm)
+    size_t count() const { return pts.size(); }
+    void save(const std::string& path) const;
+    static bool load(const std::string& path, Features& f);
+};
+// Tiled multi-level SIFT with bounded memory. gray: CV_8U full-resolution oriented image.
+Features extractFeatures(const cv::Mat& gray, int maxWorkDim, int maxFeatures, const Ctx* ctx = nullptr);
+
+struct PairOptions {
+    bool restrict = false;  // restrict B features to rectangle (B coords)
+    cv::Rect2d restrictB;
+    bool havePrior = false;  // prior A->B homography: guided matching only
+    H3 prior;
+    double priorRadius = 12;  // px in B
+    bool checkAmbiguity = true;
+    bool requireAinsideB = false;  // overview case: inlier hull judged against whole frame area
+    double ratio = 0.8;
+    int minInliers = 14;
+};
+struct PairResult {
+    bool ok = false;
+    std::string fail;  // "few_matches", "no_model", "degenerate", "mirrored", "folded", "stretch", "perspective",
+                       // "low_spread", "high_residual", "repetitive"
+    H3 H;              // A -> B (continuous, full-res oriented, no distortion model)
+    int nPutative = 0, nInliers = 0;
+    double rms = 0;           // inlier RMS in B px
+    double thr = 0;           // inlier threshold used (B px)
+    double hullFrac = 0;      // inlier convex hull area / A frame area
+    double scale = 0;         // A px per B px at A centre
+    std::vector<Pt> inA, inB; // inlier correspondences (subset, spatially spread)
+    bool ambiguous = false;   // a second, distinct placement has comparable support (repeating pattern)
+    H3 Halt;
+    int nAlt = 0;
+    // parallax diagnostics (matches consistent with epipolar geometry but not with the plane)
+    int nEpipolar = 0;
+    double planarRatio = 1;   // H inliers / F inliers
+    std::vector<Pt> offPlaneA, offPlaneB;  // matches that fit an epipolar geometry but not the plane (A and B coords)
+    json toJson() const;
+    static PairResult fromJson(const json& j);
+};
+PairResult estimatePair(const Features& A, const Features& B, const PairOptions& opt);
+// Homography from manual correspondences (>= 4 pairs). Returns false if degenerate.
+bool homographyFromPoints(const std::vector<Pt>& a, const std::vector<Pt>& b, H3& H, double& rms);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/features.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/geom.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Geometry: orientation, distortion, frame models, homography validation.
+#pragma once
+#include "common.h"
+
+namespace dc {
+
+// EXIF orientation (1..8). Returns the transform from STORED continuous coordinates to ORIENTED continuous
+// coordinates, and the oriented size.
+H3 orientationTransform(int exifOrientation, int storedW, int storedH);
+void orientedSize(int exifOrientation, int storedW, int storedH, int& w, int& h);
+// Applies the orientation to a raster (exact pixel permutation, no resampling).
+void applyOrientation(const cv::Mat& stored, cv::Mat& oriented, int exifOrientation);
+
+// Continuous-convention homography (src->dst)  ->  OpenCV index-convention homography (src->dst).
+cv::Mat toIndexConvention(const H3& H);
+H3 fromIndexConvention(const cv::Mat& Hcv);
+
+// One-parameter radial model around the image centre, radius normalised by the half diagonal:
+//   undistorted = c + (p - c) * (1 + k1 * r^2),  r = |p - c| / R
+struct Radial {
+    double cx = 0, cy = 0, R = 1, k1 = 0;
+    Radial() = default;
+    Radial(int w, int h, double k) : cx(w * 0.5), cy(h * 0.5), R(0.5 * std::sqrt(double(w) * w + double(h) * h)), k1(k) {}
+    Pt undistort(Pt p) const {
+        if (k1 == 0) return p;
+        double dx = (p.x - cx) / R, dy = (p.y - cy) / R, f = 1 + k1 * (dx * dx + dy * dy);
+        return {cx + (p.x - cx) * f, cy + (p.y - cy) * f};
+    }
+    Pt distort(Pt u) const;  // inverse of undistort (Newton iterations)
+};
+
+// A registered frame: oriented frame coords --undistort--> --H--> canvas coords.
+struct FrameModel {
+    int w = 0, h = 0;
+    Radial rad;
+    H3 H;     // undistorted frame -> canvas
+    H3 Hinv;  // canvas -> undistorted frame
+    FrameModel() = default;
+    FrameModel(int w_, int h_, const H3& H_, double k1) : w(w_), h(h_), rad(w_, h_, k1), H(H_), Hinv(H_.inverse()) {}
+    Pt toCanvas(Pt p) const { return H.apply(rad.undistort(p)); }
+    Pt toFrame(Pt c) const { return rad.distort(Hinv.apply(c)); }
+    // frame pixels per canvas unit at canvas point c (sqrt |det J| of canvas->frame)
+    double scaleAt(Pt c) const;
+    std::array<Pt, 4> footprint() const;  // canvas coords of the 4 frame corners (TL, TR, BR, BL)
+};
+
+struct HCheck {
+    bool ok = false;
+    std::string reason;      // machine code when !ok
+    double scale = 0;        // src pixels per dst pixel at the src centre (sqrt|det| of dst->src Jacobian)
+    double anisotropy = 0;   // max singular value ratio of the Jacobian over the frame
+    double scaleSpread = 0;  // max/min local scale over the frame corners
+};
+// Validates a homography mapping a (w x h) source frame into a destination. Rejects mirrored, folded,
+// near-singular, extremely anisotropic or extreme-perspective transforms.
+HCheck validateHomography(const H3& H, int srcW, int srcH);
+
+// local Jacobian (2x2) of H at (x, y): returns {a,b,c,d} = d(x',y')/d(x,y)
+std::array<double, 4> jacobian(const H3& H, double x, double y);
+double polygonArea(const std::vector<Pt>& poly);
+bool pointInQuad(const std::array<Pt, 4>& q, Pt p);
+// Convex hull area of points (fraction helper for inlier spatial coverage).
+double hullArea(const std::vector<Pt>& pts);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/geom.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/imageio.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Image metadata (EXIF / ICC), oriented decoding, colour-space normalisation and streaming encoders.
+#pragma once
+#include "common.h"
+
+namespace dc {
+
+struct ImageMeta {
+    std::string format;  // "jpeg", "png", "other"
+    int storedW = 0, storedH = 0, bitDepth = 8, orientation = 1;
+    std::string colorSpace = "sRGB";  // "sRGB", "Display P3", "Adobe RGB", "unknown"
+    bool hasIcc = false;
+    std::vector<uint8_t> icc;  // raw embedded profile (may be empty)
+    json exif = json::object();  // make, model, lens, focalLength, focalLength35, fNumber, exposureTime, iso, dateTime
+    int width() const { return (orientation >= 5 && orientation <= 8) ? storedH : storedW; }
+    int height() const { return (orientation >= 5 && orientation <= 8) ? storedW : storedH; }
+    json toJson() const;
+};
+
+// Parses container metadata without decoding pixels. Throws UserError("unreadable", ...) on failure.
+ImageMeta readMeta(const std::string& path);
+
+// True unless the container is visibly truncated (JPEG without an end-of-image marker, PNG without IEND).
+// Decoders silently fill the missing part of a truncated JPEG with grey; such a file must not become an "original".
+bool fileLooksComplete(const std::string& path, const ImageMeta& meta);
+
+// Decodes to 8-bit BGR in ORIENTED coordinates. `reduce` in {1,2,4,8}: integer down-sampling (exact 1/reduce scale,
+// i.e. reduced continuous coordinate = full continuous coordinate / reduce). If `workingSpace` is non-empty and
+// differs from the file's (known) colour space the pixels are converted with a matrix in linear light.
+cv::Mat loadOriented(const std::string& path, const ImageMeta& meta, int reduce = 1, const std::string& workingSpace = "");
+cv::Mat loadOrientedGray(const std::string& path, const ImageMeta& meta, int reduce = 1);
+
+// Colour conversion between known RGB spaces (in place, BGR 8-bit). Returns false if either space is unknown.
+bool convertColorSpace(cv::Mat& bgr, const std::string& from, const std::string& to);
+
+// ---- Streaming encoders (bounded memory, row based) -------------------------------------------------------
+struct RowWriter {
+    virtual ~RowWriter() = default;
+    virtual void writeRows(const cv::Mat& bgrRows) = 0;  // CV_8UC3, any number of rows, full width
+    virtual void finish() = 0;
+};
+// 8-bit RGB PNG; embeds `icc` (iCCP) when non-empty, otherwise an sRGB chunk.
+std::unique_ptr<RowWriter> makePngWriter(const std::string& path, int w, int h, const std::vector<uint8_t>& icc, int zlevel = 6);
+// 8-bit RGB TIFF, deflate strips, BigTIFF automatically when the estimated size requires it.
+std::unique_ptr<RowWriter> makeTiffWriter(const std::string& path, int w, int h, const std::vector<uint8_t>& icc, bool forceBig = false);
+// Baseline JPEG (4:4:4, quality 1..100), streaming MCU rows. Max 65535 px per side (format limit).
+std::unique_ptr<RowWriter> makeJpegWriter(const std::string& path, int w, int h, int quality, const std::vector<uint8_t>& icc);
+
+void atomicWriteFile(const std::string& path, const std::string& data);
+std::string readFile(const std::string& path);
+bool fileExists(const std::string& path);
+uint64_t fnv1a(const void* data, size_t n, uint64_t seed = 1469598103934665603ULL);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/imageio.h
+==================================================
+
+==================================================
+FILE PATH: core/include/dc/project.h
+LANGUAGE: C++ header
+BEGIN SOURCE
+==================================================
+// Project store (single owner of project.json), registration, coverage, composition and export entry points.
+#pragma once
+#include "common.h"
+#include "features.h"
+#include "geom.h"
+#include "imageio.h"
+
+namespace dc {
+
+struct Project {
+    std::string dir;
+    json j;
+
+    static Project create(const std::string& dir, const std::string& name);
+    static Project load(const std::string& dir);
+    void save();  // atomic (tmp + fsync + rename)
+
+    std::string abs(const std::string& rel) const { return dir + "/" + rel; }
+    json* frame(const std::string& id);
+    const json* frame(const std::string& id) const;
+    json* overview();
+    std::vector<json*> closeups(bool includeRemoved = false);
+    std::string newId(const char* prefix);
+    std::string workingSpace() const;  // colour space all sources are normalised to (the overview's)
+    std::vector<uint8_t> workingIcc() const;
+
+    // Undo / redo over the user-editable state (view edits, per-frame user flags, manual points, calibration).
+    json editable() const;
+    void applyEditable(const json& e);
+    void pushUndo();
+    bool undo();
+    bool redo();
+    // hash of everything that influences registration / composition inputs
+    std::string inputHash() const;
+};
+
+ImageMeta metaFromFrame(const json& frame);
+std::string framePath(const Project& P, const json& frame);  // decodable file (working copy if present)
+
+// ---- commands (all return JSON; see api.cpp for the dispatcher) -------------------------------------------
+json addFrame(Project& P, const json& args, const Ctx& ctx);
+json registerProject(Project& P, const json& args, const Ctx& ctx);
+json computeCoverage(Project& P, bool writeMap);
+json composeProject(Project& P, const json& args, const Ctx& ctx);
+json exportFlat(Project& P, const json& args, const Ctx& ctx);
+json exportTiles(Project& P, const json& args, const Ctx& ctx);
+json inspectPoint(Project& P, const json& args);
+json inspectCrop(Project& P, const json& args);
+json measure(Project& P, const json& args);
+json mapPoints(Project& P, const json& args);
+// Live preview localisation against the overview (gray: CV_8U oriented preview frame).
+json locatePreview(const std::string& dir, const cv::Mat& gray);
+void dropSessionCaches(const std::string& dir = "");
+
+// Generic entry point used by the JNI bridge, the CLI and the tests.
+std::string apiCall(const std::string& cmd, const std::string& argsJson, const Ctx& ctx);
+
+// plain-language text for reason / warning codes
+std::string reasonText(const std::string& code);
+
+// helpers shared by registrar / compose
+struct LoadedFrame {
+    std::string id;
+    FrameModel model;
+    FrameQuality quality;
+    std::vector<uint8_t> mask;  // per quality-grid cell: 1 = inconsistent (excluded)
+    int mgw = 0, mgh = 0;
+    bool maskedAt(double fx, double fy) const {
+        if (mask.empty()) return false;
+        int cx = std::min(mgw - 1, std::max(0, (int)(fx / model.w * mgw))), cy = std::min(mgh - 1, std::max(0, (int)(fy / model.h * mgh)));
+        return mask[cy * mgw + cx] != 0;
+    }
+};
+// accepted + included + not removed frames with their final transforms
+std::vector<LoadedFrame> acceptedFrames(Project& P);
+Radial overviewRadial(Project& P);
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/include/dc/project.h
+==================================================
+
+==================================================
+FILE PATH: core/src/ba.cpp
+LANGUAGE: C++
+BEGIN SOURCE
+==================================================
+#include "dc/ba.h"
+
+namespace dc {
+
+namespace {
+struct Norm {
+    double cx, cy, R;
+};
+struct Problem {
+    const std::vector<BAFrame>& frames;
+    const std::vector<BAObs>& obs;
+    const BAOptions& opt;
+    std::vector<Norm> nf;
+    Norm n0;
+    int nF, nG;
+
+    Problem(const std::vector<BAFrame>& f, const std::vector<BAObs>& o, const BAOptions& op, int groups) : frames(f), obs(o), opt(op) {
+        nF = (int)f.size();
+        nG = groups;
+        for (auto& fr : f) nf.push_back({fr.w * 0.5, fr.h * 0.5, 0.5 * std::hypot((double)fr.w, (double)fr.h)});
+        n0 = {op.ovW * 0.5, op.ovH * 0.5, 0.5 * std::hypot((double)op.ovW, (double)op.ovH)};
+    }
+    // normalised undistorted frame coordinate
+    inline void nrm(int i, const Pt& p, double k1, double& x, double& y) const {
+        const Norm& n = nf[i];
+        double dx = (p.x - n.cx) / n.R, dy = (p.y - n.cy) / n.R;
+        double f = 1 + k1 * (dx * dx + dy * dy);
+        x = dx * f;
+        y = dy * f;
+    }
+    inline double k1Of(int group, const std::vector<double>& par) const { return group >= 0 ? par[8 * nF + group] : 0.0; }
+    // residual (2 values, scaled px, unweighted) + analytic jacobian blocks wrt the homography params
+    void eval(const BAObs& o, const std::vector<double>& par, double r[2], double Ji[2][8], double Jj[2][8]) const {
+        double xi, yi;
+        nrm(o.i, o.pi, k1Of(frames[o.i].group, par), xi, yi);
+        const double* h = &par[8 * o.i];
+        double X = h[0] * xi + h[1] * yi + h[2], Y = h[3] * xi + h[4] * yi + h[5], Z = h[6] * xi + h[7] * yi + 1;
+        double s = n0.R * o.scale;
+        double ax = X / Z, ay = Y / Z;
+        if (Ji) {
+            double a[8] = {xi / Z, yi / Z, 1 / Z, 0, 0, 0, -X * xi / (Z * Z), -X * yi / (Z * Z)};
+            double b[8] = {0, 0, 0, xi / Z, yi / Z, 1 / Z, -Y * xi / (Z * Z), -Y * yi / (Z * Z)};
+            for (int k = 0; k < 8; k++) {
+                Ji[0][k] = a[k] * s;
+                Ji[1][k] = b[k] * s;
+            }
+        }
+        double bx, by;
+        if (o.j < 0) {
+            double k0 = k1Of(opt.ovGroup, par);
+            double dx = (o.pj.x - n0.cx) / n0.R, dy = (o.pj.y - n0.cy) / n0.R, f = 1 + k0 * (dx * dx + dy * dy);
+            bx = dx * f;
+            by = dy * f;
+        } else {
+            double xj, yj;
+            nrm(o.j, o.pj, k1Of(frames[o.j].group, par), xj, yj);
+            const double* g = &par[8 * o.j];
+            double X2 = g[0] * xj + g[1] * yj + g[2], Y2 = g[3] * xj + g[4] * yj + g[5], Z2 = g[6] * xj + g[7] * yj + 1;
+            bx = X2 / Z2;
+            by = Y2 / Z2;
+            if (Jj) {
+                double a[8] = {xj / Z2, yj / Z2, 1 / Z2, 0, 0, 0, -X2 * xj / (Z2 * Z2), -X2 * yj / (Z2 * Z2)};
+                double b[8] = {0, 0, 0, xj / Z2, yj / Z2, 1 / Z2, -Y2 * xj / (Z2 * Z2), -Y2 * yj / (Z2 * Z2)};
+                for (int k = 0; k < 8; k++) {
+                    Jj[0][k] = -a[k] * s;
+                    Jj[1][k] = -b[k] * s;
+                }
+            }
+        }
+        r[0] = (ax - bx) * s;
+        r[1] = (ay - by) * s;
+    }
+    double cost(const std::vector<double>& par, std::vector<double>* res = nullptr) const {
+        double c = 0;
+        if (res) res->assign(obs.size(), 0);
+        for (size_t n = 0; n < obs.size(); n++) {
+            double r[2];
+            eval(obs[n], par, r, nullptr, nullptr);
+            double e = std::hypot(r[0], r[1]);
+            if (res) (*res)[n] = e;
+            double ew = e * obs[n].w, d = opt.huber;
+            c += ew <= d ? 0.5 * ew * ew : d * (ew - 0.5 * d);
+        }
+        return c;
+    }
+};
+}  // namespace
+
+BAResult bundleAdjust(std::vector<BAFrame>& frames, const std::vector<BAObs>& obs, int nGroups, std::vector<double> k1Init, const BAOptions& opt) {
+    BAResult R;
+    Problem pb(frames, obs, opt, nGroups);
+    const int nF = pb.nF, P = 8 * nF + nGroups;
+    k1Init.resize(nGroups, 0.0);
+    R.k1 = k1Init;
+    if (nF == 0) return R;
+    std::vector<double> par(P, 0.0);
+    // H~ = N0 * H * Ni^-1 , normalised so that h33 == 1
+    for (int i = 0; i < nF; i++) {
+        const Norm& n = pb.nf[i];
+        H3 N0{{1 / pb.n0.R, 0, -pb.n0.cx / pb.n0.R, 0, 1 / pb.n0.R, -pb.n0.cy / pb.n0.R, 0, 0, 1}};
+        H3 NiInv{{n.R, 0, n.cx, 0, n.R, n.cy, 0, 0, 1}};
+        H3 Ht = (N0 * frames[i].H * NiInv).normalized();
+        for (int k = 0; k < 8; k++) par[8 * i + k] = Ht.m[k];
+    }
+    for (int g = 0; g < nGroups; g++) par[8 * nF + g] = k1Init[g];
+
+    double cur = pb.cost(par);
+    R.cost0 = cur;
+    double lambda = 1e-3;
+    const int nK = opt.solveK1 ? nGroups : 0;
+    const int Pact = 8 * nF + nK;
+    cv::Mat A(Pact, Pact, CV_64F), g(Pact, 1, CV_64F);
+    for (int it = 0; it < opt.maxIters; it++) {
+        A.setTo(0);
+        g.setTo(0);
+        for (const BAObs& o : obs) {
+            double r[2], Ji[2][8], Jj[2][8];
+            pb.eval(o, par, r, Ji, Jj);
+            double e = std::hypot(r[0], r[1]) * o.w;
+            double hw = (e <= opt.huber ? 1.0 : opt.huber / e) * o.w * o.w;  // IRLS weight incl. 1/sigma^2
+            // collect sparse row entries
+            int idx[18];
+            double d0[18], d1[18];
+            int n = 0;
+            for (int k = 0; k < 8; k++) {
+                idx[n] = 8 * o.i + k;
+                d0[n] = Ji[0][k];
+                d1[n] = Ji[1][k];
+                n++;
+            }
+            if (o.j >= 0)
+                for (int k = 0; k < 8; k++) {
+                    idx[n] = 8 * o.j + k;
+                    d0[n] = Jj[0][k];
+                    d1[n] = Jj[1][k];
+                    n++;
+                }
+            if (nK) {
+                int gs[2] = {frames[o.i].group, o.j >= 0 ? frames[o.j].group : opt.ovGroup};
+                if (gs[1] == gs[0]) gs[1] = -1;
+                for (int q = 0; q < 2; q++) {
+                    if (gs[q] < 0) continue;
+                    const double eps = 1e-4;
+                    std::vector<double>& pp = par;
+                    double keep = pp[8 * nF + gs[q]], rp[2], rm[2];
+                    pp[8 * nF + gs[q]] = keep + eps;
+                    pb.eval(o, pp, rp, nullptr, nullptr);
+                    pp[8 * nF + gs[q]] = keep - eps;
+                    pb.eval(o, pp, rm, nullptr, nullptr);
+                    pp[8 * nF + gs[q]] = keep;
+                    idx[n] = 8 * nF + gs[q];
+                    d0[n] = (rp[0] - rm[0]) / (2 * eps);
+                    d1[n] = (rp[1] - rm[1]) / (2 * eps);
+                    n++;
+                }
+            }
+            for (int a = 0; a < n; a++) {
+                double* Ar = A.ptr<double>(idx[a]);
+                for (int b = 0; b < n; b++) Ar[idx[b]] += hw * (d0[a] * d0[b] + d1[a] * d1[b]);
+                g.at<double>(idx[a]) += hw * (d0[a] * r[0] + d1[a] * r[1]);
+            }
+        }
+        bool improved = false;
+        for (int tries = 0; tries < 8; tries++) {
+            cv::Mat Ad = A.clone();
+            for (int k = 0; k < Pact; k++) Ad.at<double>(k, k) += lambda * std::max(A.at<double>(k, k), 1e-9) + 1e-12;
+            cv::Mat delta;
+            if (!cv::solve(Ad, g, delta, cv::DECOMP_CHOLESKY)) {
+                lambda *= 10;
+                continue;
+            }
+            std::vector<double> cand = par;
+            for (int k = 0; k < Pact; k++) cand[k] -= delta.at<double>(k);
+            double c = pb.cost(cand);
+            if (std::isfinite(c) && c < cur) {
+                double rel = (cur - c) / std::max(cur, 1e-12);
+                par = cand;
+                cur = c;
+                lambda = std::max(1e-9, lambda * 0.3);
+                improved = true;
+                R.iters = it + 1;
+                if (rel < 1e-7) it = opt.maxIters;
+                break;
+            }
+            lambda *= 10;
+        }
+        if (!improved) break;
+    }
+    R.cost = pb.cost(par, &R.obsRes);
+    for (int i = 0; i < nF; i++) {
+        const Norm& n = pb.nf[i];
+        H3 Ht;
+        for (int k = 0; k < 8; k++) Ht.m[k] = par[8 * i + k];
+        Ht.m[8] = 1;
+        H3 N0inv{{pb.n0.R, 0, pb.n0.cx, 0, pb.n0.R, pb.n0.cy, 0, 0, 1}};
+        H3 Ni{{1 / n.R, 0, -n.cx / n.R, 0, 1 / n.R, -n.cy / n.R, 0, 0, 1}};
+        frames[i].H = (N0inv * Ht * Ni).normalized();
+    }
+    for (int gI = 0; gI < nGroups; gI++) R.k1[gI] = par[8 * nF + gI];
+    return R;
+}
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/src/ba.cpp
+==================================================
+
+==================================================
+FILE PATH: core/src/geom.cpp
+LANGUAGE: C++
+BEGIN SOURCE
+==================================================
+#include "dc/geom.h"
+#include <opencv2/imgproc.hpp>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <ctime>
+#include <mutex>
+
+namespace dc {
+
+static std::function<void(const std::string&)> g_sink;
+static std::mutex g_logMu;
+void setLogSink(std::function<void(const std::string&)> sink) { g_sink = std::move(sink); }
+void logf(const char* fmt, ...) {
+    char buf[2048];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    std::lock_guard<std::mutex> lk(g_logMu);
+    if (g_sink) g_sink(buf);
+    else if (getenv("DC_VERBOSE")) fprintf(stderr, "[dc] %s\n", buf);
+}
+int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+std::string nowIso() {
+    std::time_t t = std::time(nullptr);
+    char buf[32];
+    std::tm tm{};
+    gmtime_r(&t, &tm);
+    strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
+    return buf;
+}
+
+H3 H3::inverse() const {
+    const auto& a = m;
+    double d = det();
+    if (std::abs(d) < 1e-300) throw std::runtime_error("singular homography");
+    H3 r;
+    r.m = {(a[4] * a[8] - a[5] * a[7]) / d, (a[2] * a[7] - a[1] * a[8]) / d, (a[1] * a[5] - a[2] * a[4]) / d,
+           (a[5] * a[6] - a[3] * a[8]) / d, (a[0] * a[8] - a[2] * a[6]) / d, (a[2] * a[3] - a[0] * a[5]) / d,
+           (a[3] * a[7] - a[4] * a[6]) / d, (a[1] * a[6] - a[0] * a[7]) / d, (a[0] * a[4] - a[1] * a[3]) / d};
+    return r;
+}
+H3 H3::normalized() const {
+    H3 r = *this;
+    if (std::abs(m[8]) > 1e-12)
+        for (auto& v : r.m) v /= m[8];
+    return r;
+}
+H3 H3::fromCv(const cv::Mat& M) {
+    cv::Mat d;
+    M.convertTo(d, CV_64F);
+    H3 h;
+    for (int i = 0; i < 9; i++) h.m[i] = d.at<double>(i / 3, i % 3);
+    return h;
+}
+
+// Orientation transforms in continuous coordinates. With continuous coordinates a flip is x -> W - x exactly.
+H3 orientationTransform(int o, int W, int Hh) {
+    double w = W, h = Hh;
+    switch (o) {
+        case 2: return H3{{-1, 0, w, 0, 1, 0, 0, 0, 1}};   // mirror horizontal
+        case 3: return H3{{-1, 0, w, 0, -1, h, 0, 0, 1}};  // rotate 180
+        case 4: return H3{{1, 0, 0, 0, -1, h, 0, 0, 1}};   // mirror vertical
+        case 5: return H3{{0, 1, 0, 1, 0, 0, 0, 0, 1}};    // transpose
+        case 6: return H3{{0, -1, h, 1, 0, 0, 0, 0, 1}};   // rotate 90 CW
+        case 7: return H3{{0, -1, h, -1, 0, w, 0, 0, 1}};  // transverse
+        case 8: return H3{{0, 1, 0, -1, 0, w, 0, 0, 1}};   // rotate 90 CCW
+        default: return H3::identity();
+    }
+}
+void orientedSize(int o, int W, int H, int& w, int& h) {
+    if (o >= 5 && o <= 8) {
+        w = H;
+        h = W;
+    } else {
+        w = W;
+        h = H;
+    }
+}
+void applyOrientation(const cv::Mat& s, cv::Mat& d, int o) {
+    switch (o) {
+        case 2: cv::flip(s, d, 1); break;
+        case 3: cv::flip(s, d, -1); break;
+        case 4: cv::flip(s, d, 0); break;
+        case 5: cv::transpose(s, d); break;
+        case 6: cv::rotate(s, d, cv::ROTATE_90_CLOCKWISE); break;
+        case 7: {
+            cv::Mat t;
+            cv::transpose(s, t);
+            cv::flip(t, d, -1);
+            break;
+        }
+        case 8: cv::rotate(s, d, cv::ROTATE_90_COUNTERCLOCKWISE); break;
+        default: d = s; break;
+    }
+}
+
+cv::Mat toIndexConvention(const H3& H) {
+    // x_idx = x_cont - 0.5  =>  Hidx = T(-0.5) * H * T(+0.5)
+    H3 r = H3::translate(-0.5, -0.5) * H * H3::translate(0.5, 0.5);
+    return r.toCv();
+}
+H3 fromIndexConvention(const cv::Mat& Hcv) { return H3::translate(0.5, 0.5) * H3::fromCv(Hcv) * H3::translate(-0.5, -0.5); }
+
+Pt Radial::distort(Pt u) const {
+    if (k1 == 0) return u;
+    // solve rd * (1 + k1 rd^2) = ru for rd (normalised radius)
+    double dx = (u.x - cx) / R, dy = (u.y - cy) / R;
+    double ru = std::sqrt(dx * dx + dy * dy);
+    if (ru < 1e-12) return u;
+    double rd = ru;
+    for (int i = 0; i < 12; i++) {
+        double f = rd * (1 + k1 * rd * rd) - ru, fp = 1 + 3 * k1 * rd * rd;
+        if (std::abs(fp) < 1e-9) break;
+        double step = f / fp;
+        rd -= step;
+        if (std::abs(step) < 1e-13) break;
+    }
+    double s = rd / ru;
+    return {cx + (u.x - cx) * s, cy + (u.y - cy) * s};
+}
+
+double FrameModel::scaleAt(Pt c) const {
+    const double e = 0.5;
+    Pt a = toFrame({c.x - e, c.y}), b = toFrame({c.x + e, c.y}), d = toFrame({c.x, c.y - e}), f = toFrame({c.x, c.y + e});
+    double j00 = (b.x - a.x), j10 = (b.y - a.y), j01 = (f.x - d.x), j11 = (f.y - d.y);
+    return std::sqrt(std::abs(j00 * j11 - j01 * j10));
+}
+std::array<Pt, 4> FrameModel::footprint() const {
+    return {toCanvas({0, 0}), toCanvas({double(w), 0}), toCanvas({double(w), double(h)}), toCanvas({0, double(h)})};
+}
+
+std::array<double, 4> jacobian(const H3& H, double x, double y) {
+    const auto& m = H.m;
+    double X = m[0] * x + m[1] * y + m[2], Y = m[3] * x + m[4] * y + m[5], Z = m[6] * x + m[7] * y + m[8];
+    return {(m[0] * Z - X * m[6]) / (Z * Z), (m[1] * Z - X * m[7]) / (Z * Z), (m[3] * Z - Y * m[6]) / (Z * Z),
+            (m[4] * Z - Y * m[7]) / (Z * Z)};
+}
+
+double polygonArea(const std::vector<Pt>& p) {
+    double a = 0;
+    for (size_t i = 0; i < p.size(); i++) {
+        const Pt& u = p[i];
+        const Pt& v = p[(i + 1) % p.size()];
+        a += u.x * v.y - v.x * u.y;
+    }
+    return 0.5 * a;
+}
+bool pointInQuad(const std::array<Pt, 4>& q, Pt p) {
+    int sign = 0;
+    for (int i = 0; i < 4; i++) {
+        const Pt& a = q[i];
+        const Pt& b = q[(i + 1) % 4];
+        double c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        int s = c > 0 ? 1 : (c < 0 ? -1 : 0);
+        if (s == 0) continue;
+        if (sign == 0) sign = s;
+        else if (s != sign) return false;
+    }
+    return true;
+}
+double hullArea(const std::vector<Pt>& pts) {
+    if (pts.size() < 3) return 0;
+    std::vector<cv::Point2f> p, hull;
+    p.reserve(pts.size());
+    for (auto& q : pts) p.emplace_back((float)q.x, (float)q.y);
+    cv::convexHull(p, hull);
+    if (hull.size() < 3) return 0;
+    return std::abs(cv::contourArea(hull));
+}
+
+HCheck validateHomography(const H3& Hin, int w, int h) {
+    HCheck r;
+    for (double v : Hin.m)
+        if (!std::isfinite(v)) {
+            r.reason = "degenerate";
+            return r;
+        }
+    if (std::abs(Hin.m[8]) < 1e-12) {
+        r.reason = "degenerate";
+        return r;
+    }
+    H3 H = Hin.normalized();
+    // The projective denominator must keep one sign over the whole frame (no horizon crossing).
+    double xs[5] = {0, double(w), double(w), 0, w * 0.5}, ys[5] = {0, 0, double(h), double(h), h * 0.5};
+    double smin = 1e300, smax = 0, aniMax = 0;
+    for (int i = 0; i < 5; i++) {
+        if (H.w(xs[i], ys[i]) <= 1e-6) {
+            r.reason = "degenerate";
+            return r;
+        }
+        auto J = jacobian(H, xs[i], ys[i]);
+        double det = J[0] * J[3] - J[1] * J[2];
+        if (!(det > 1e-12)) {  // mirrored or collapsed
+            r.reason = det < 0 ? "mirrored" : "degenerate";
+            return r;
+        }
+        // singular values of the 2x2 Jacobian
+        double a = J[0] * J[0] + J[2] * J[2], b = J[0] * J[1] + J[2] * J[3], d = J[1] * J[1] + J[3] * J[3];
+        double tr = a + d, disc = std::sqrt(std::max(0.0, (a - d) * (a - d) + 4 * b * b));
+        double s1 = std::sqrt(std::max(1e-300, (tr + disc) / 2)), s2 = std::sqrt(std::max(1e-300, (tr - disc) / 2));
+        aniMax = std::max(aniMax, s1 / s2);
+        double s = std::sqrt(det);
+        smin = std::min(smin, s);
+        smax = std::max(smax, s);
+        if (i == 4) r.scale = 1.0 / s;  // src px per dst px at the centre
+    }
+    r.anisotropy = aniMax;
+    r.scaleSpread = smax / smin;
+    // projected quad must be convex with consistent winding
+    std::array<Pt, 4> q = {H.apply(0, 0), H.apply(w, 0), H.apply(w, h), H.apply(0, h)};
+    for (int i = 0; i < 4; i++) {
+        const Pt& a = q[i];
+        const Pt& b = q[(i + 1) % 4];
+        const Pt& c = q[(i + 2) % 4];
+        double cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (cr <= 0) {
+            r.reason = "folded";
+            return r;
+        }
+    }
+    if (aniMax > 3.0) {
+        r.reason = "stretch";  // implausible local stretching (tilt > ~70 degrees or wrong match)
+        return r;
+    }
+    if (r.scaleSpread > 2.5) {
+        r.reason = "perspective";  // implausibly strong perspective across one frame
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/src/geom.cpp
+==================================================
+
+==================================================
+FILE PATH: core/src/meta.cpp
+LANGUAGE: C++
+BEGIN SOURCE
+==================================================
+// EXIF / ICC / container parsing for JPEG and PNG (no pixel decoding).
+#include "dc/imageio.h"
+#include <zlib.h>
+#include <cstring>
+#include <fstream>
+#include <map>
+
+namespace dc {
+
+namespace {
+struct Reader {
+    const uint8_t* p;
+    size_t n;
+    bool le;
+    uint16_t u16(size_t o) const {
+        if (o + 2 > n) return 0;
+        return le ? (p[o] | (p[o + 1] << 8)) : ((p[o] << 8) | p[o + 1]);
+    }
+    uint32_t u32(size_t o) const {
+        if (o + 4 > n) return 0;
+        return le ? (p[o] | (p[o + 1] << 8) | (p[o + 2] << 16) | ((uint32_t)p[o + 3] << 24))
+                  : (((uint32_t)p[o] << 24) | (p[o + 1] << 16) | (p[o + 2] << 8) | p[o + 3]);
+    }
+};
+uint32_t be32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]; }
+
+struct IfdEntry {
+    uint16_t type;
+    uint32_t count;
+    size_t valueOff;  // absolute offset of the value bytes in the TIFF block
+};
+bool readIfd(const Reader& r, size_t off, std::map<uint16_t, IfdEntry>& out) {
+    if (off + 2 > r.n) return false;
+    int cnt = r.u16(off);
+    static const int tsz[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
+    for (int i = 0; i < cnt; i++) {
+        size_t e = off + 2 + i * 12;
+        if (e + 12 > r.n) return false;
+        IfdEntry ent;
+        uint16_t tag = r.u16(e);
+        ent.type = r.u16(e + 2);
+        ent.count = r.u32(e + 4);
+        size_t sz = (ent.type < 13 ? tsz[ent.type] : 1) * (size_t)ent.count;
+        ent.valueOff = sz <= 4 ? e + 8 : r.u32(e + 8);
+        if (ent.valueOff + sz > r.n) continue;
+        out[tag] = ent;
+    }
+    return true;
+}
+double rational(const Reader& r, const IfdEntry& e) {
+    if (e.type == 5) {
+        double a = r.u32(e.valueOff), b = r.u32(e.valueOff + 4);
+        return b != 0 ? a / b : 0;
+    }
+    if (e.type == 10) {
+        double a = (int32_t)r.u32(e.valueOff), b = (int32_t)r.u32(e.valueOff + 4);
+        return b != 0 ? a / b : 0;
+    }
+    if (e.type == 3) return r.u16(e.valueOff);
+    if (e.type == 4) return r.u32(e.valueOff);
+    return 0;
+}
+std::string ascii(const Reader& r, const IfdEntry& e) {
+    std::string s((const char*)r.p + e.valueOff, e.count);
+    while (!s.empty() && (s.back() == 0 || s.back() == ' ')) s.pop_back();
+    // keep it printable / valid for JSON
+    for (auto& c : s)
+        if ((unsigned char)c < 32 || (unsigned char)c > 126) c = '?';
+    return s;
+}
+
+void parseExifTiff(const uint8_t* p, size_t n, ImageMeta& m) {
+    if (n < 8) return;
+    Reader r{p, n, false};
+    if (p[0] == 'I' && p[1] == 'I') r.le = true;
+    else if (p[0] == 'M' && p[1] == 'M') r.le = false;
+    else return;
+    if (r.u16(2) != 42) return;
+    std::map<uint16_t, IfdEntry> ifd0, exif;
+    if (!readIfd(r, r.u32(4), ifd0)) return;
+    if (ifd0.count(0x0112)) {
+        int o = ifd0[0x0112].type == 3 ? r.u16(ifd0[0x0112].valueOff) : (int)r.u32(ifd0[0x0112].valueOff);
+        if (o >= 1 && o <= 8) m.orientation = o;
+    }
+    if (ifd0.count(0x010F)) m.exif["make"] = ascii(r, ifd0[0x010F]);
+    if (ifd0.count(0x0110)) m.exif["model"] = ascii(r, ifd0[0x0110]);
+    if (ifd0.count(0x0132)) m.exif["dateTime"] = ascii(r, ifd0[0x0132]);
+    if (ifd0.count(0x8769)) {
+        readIfd(r, r.u32(ifd0[0x8769].valueOff), exif);
+        if (exif.count(0x829A)) m.exif["exposureTime"] = rational(r, exif[0x829A]);
+        if (exif.count(0x829D)) m.exif["fNumber"] = rational(r, exif[0x829D]);
+        if (exif.count(0x8827)) m.exif["iso"] = rational(r, exif[0x8827]);
+        if (exif.count(0x920A)) m.exif["focalLength"] = rational(r, exif[0x920A]);
+        if (exif.count(0xA405)) m.exif["focalLength35"] = rational(r, exif[0xA405]);
+        if (exif.count(0xA434)) m.exif["lens"] = ascii(r, exif[0xA434]);
+        if (exif.count(0x9003)) m.exif["dateTime"] = ascii(r, exif[0x9003]);
+        if (exif.count(0xA001)) m.exif["colorSpaceTag"] = (int)rational(r, exif[0xA001]);
+        if (exif.count(0xA404)) m.exif["digitalZoom"] = rational(r, exif[0xA404]);
+    }
+}
+
+double s15f16(const uint8_t* p) { return (int32_t)be32(p) / 65536.0; }
+
+// Identify the RGB space from the colourant tags of a matrix/TRC ICC profile.
+std::string classifyIcc(const std::vector<uint8_t>& icc) {
+    if (icc.size() < 132) return "unknown";
+    if (memcmp(&icc[16], "RGB ", 4) != 0) return "unknown";
+    uint32_t cnt = be32(&icc[128]);
+    double col[3][3];
+    bool have[3] = {false, false, false};
+    for (uint32_t i = 0; i < cnt && 132 + (i + 1) * 12 <= icc.size(); i++) {
+        const uint8_t* e = &icc[132 + i * 12];
+        uint32_t off = be32(e + 4), sz = be32(e + 8);
+        int k = !memcmp(e, "rXYZ", 4) ? 0 : !memcmp(e, "gXYZ", 4) ? 1 : !memcmp(e, "bXYZ", 4) ? 2 : -1;
+        if (k < 0 || sz < 20 || (size_t)off + 20 > icc.size()) continue;
+        for (int c = 0; c < 3; c++) col[k][c] = s15f16(&icc[off + 8 + c * 4]);
+        have[k] = true;
+    }
+    if (!(have[0] && have[1] && have[2])) return "unknown";
+    struct Known {
+        const char* name;
+        double c[3][3];
+    };
+    static const Known known[] = {
+        {"sRGB", {{0.4361, 0.2225, 0.0139}, {0.3851, 0.7169, 0.0971}, {0.1431, 0.0606, 0.7141}}},
+        {"Display P3", {{0.5151, 0.2412, -0.0011}, {0.2920, 0.6922, 0.0419}, {0.1571, 0.0666, 0.7841}}},
+        {"Adobe RGB", {{0.6097, 0.3111, 0.0195}, {0.2053, 0.6257, 0.0609}, {0.1492, 0.0632, 0.7446}}},
+    };
+    for (auto& k : known) {
+        double d = 0;
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) d = std::max(d, std::abs(k.c[i][j] - col[i][j]));
+        if (d < 0.012) return k.name;
+    }
+    return "unknown";
+}
+
+void parseJpeg(const std::vector<uint8_t>& d, ImageMeta& m) {
+    m.format = "jpeg";
+    size_t i = 2;
+    std::map<int, std::vector<uint8_t>> iccChunks;
+    while (i + 4 <= d.size()) {
+        if (d[i] != 0xFF) {
+            i++;
+            continue;
+        }
+        uint8_t mk = d[i + 1];
+        if (mk == 0xFF) {
+            i++;
+            continue;
+        }
+        if (mk == 0xD8 || (mk >= 0xD0 && mk <= 0xD7) || mk == 0x01) {
+            i += 2;
+            continue;
+        }
+        if (mk == 0xD9) break;
+        size_t len = (d[i + 2] << 8) | d[i + 3];
+        if (len < 2 || i + 2 + len > d.size()) break;
+        const uint8_t* seg = &d[i + 4];
+        size_t sl = len - 2;
+        if (mk == 0xE1 && sl > 6 && !memcmp(seg, "Exif\0\0", 6)) parseExifTiff(seg + 6, sl - 6, m);
+        else if (mk == 0xE2 && sl > 14 && !memcmp(seg, "ICC_PROFILE\0", 12)) iccChunks[seg[12]] = std::vector<uint8_t>(seg + 14, seg + sl);
+        else if ((mk >= 0xC0 && mk <= 0xCF) && mk != 0xC4 && mk != 0xC8 && mk != 0xCC && sl >= 5) {
+            m.bitDepth = seg[0];
+            m.storedH = (seg[1] << 8) | seg[2];
+            m.storedW = (seg[3] << 8) | seg[4];
+        }
+        if (mk == 0xDA) break;  // start of scan: metadata is over
+        i += 2 + len;
+    }
+    for (auto& kv : iccChunks) m.icc.insert(m.icc.end(), kv.second.begin(), kv.second.end());
+}
+
+void parsePng(const std::vector<uint8_t>& d, ImageMeta& m) {
+    m.format = "png";
+    size_t i = 8;
+    bool srgbChunk = false;
+    while (i + 12 <= d.size()) {
+        uint32_t len = be32(&d[i]);
+        const uint8_t* type = &d[i + 4];
+        const uint8_t* data = &d[i + 8];
+        if (i + 12 + (size_t)len > d.size()) break;
+        if (!memcmp(type, "IHDR", 4) && len >= 13) {
+            m.storedW = be32(data);
+            m.storedH = be32(data + 4);
+            m.bitDepth = data[8];
+        } else if (!memcmp(type, "iCCP", 4)) {
+            size_t k = 0;
+            while (k < len && data[k]) k++;
+            if (k + 2 < len) {
+                std::vector<uint8_t> out(4 << 20);
+                uLongf outLen = out.size();
+                if (uncompress(out.data(), &outLen, data + k + 2, len - k - 2) == Z_OK) {
+                    out.resize(outLen);
+                    m.icc = out;
+                }
+            }
+        } else if (!memcmp(type, "sRGB", 4)) {
+            srgbChunk = true;
+        } else if (!memcmp(type, "eXIf", 4)) {
+            parseExifTiff(data, len, m);
+        } else if (!memcmp(type, "IDAT", 4)) {
+            break;
+        }
+        i += 12 + len;
+    }
+    (void)srgbChunk;
+}
+}  // namespace
+
+json ImageMeta::toJson() const {
+    return json{{"format", format},       {"storedW", storedW},     {"storedH", storedH}, {"bitDepth", bitDepth},
+                {"orientation", orientation}, {"colorSpace", colorSpace}, {"hasIcc", hasIcc},   {"exif", exif},
+                {"width", width()},       {"height", height()}};
+}
+
+bool fileLooksComplete(const std::string& path, const ImageMeta& meta) {
+    if (meta.format != "jpeg" && meta.format != "png") return true;
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) return false;
+    const std::streamoff size = f.tellg();
+    // look at the tail (appended data such as motion-photo video may follow the image, so search, don't compare)
+    const std::streamoff tail = std::min<std::streamoff>(size, 4 << 20);
+    std::vector<uint8_t> d((size_t)tail);
+    f.seekg(size - tail);
+    f.read((char*)d.data(), tail);
+    if (meta.format == "jpeg") {
+        for (size_t i = d.size(); i >= 2; i--)
+            if (d[i - 2] == 0xFF && d[i - 1] == 0xD9) return true;
+        return false;
+    }
+    static const uint8_t iend[8] = {'I', 'E', 'N', 'D', 0xAE, 0x42, 0x60, 0x82};
+    for (size_t i = d.size(); i >= 8; i--)
+        if (!memcmp(&d[i - 8], iend, 8)) return true;
+    return false;
+}
+
+ImageMeta readMeta(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw UserError("unreadable", "The image file could not be opened.");
+    // metadata lives in the head of the file; read up to 8 MB of it
+    std::vector<uint8_t> d(8 << 20);
+    f.read((char*)d.data(), d.size());
+    d.resize((size_t)f.gcount());
+    ImageMeta m;
+    if (d.size() > 3 && d[0] == 0xFF && d[1] == 0xD8) parseJpeg(d, m);
+    else if (d.size() > 8 && !memcmp(d.data(), "\x89PNG\r\n\x1a\n", 8)) parsePng(d, m);
+    else m.format = "other";
+    if (!m.icc.empty()) {
+        m.hasIcc = true;
+        m.colorSpace = classifyIcc(m.icc);
+    } else if (m.exif.contains("colorSpaceTag") && m.exif["colorSpaceTag"].get<int>() == 65535) {
+        // "uncalibrated" without a profile: conventionally Adobe RGB for DCF cameras, but that is a guess.
+        m.colorSpace = "unknown";
+    } else {
+        m.colorSpace = "sRGB";
+    }
+    return m;
+}
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/src/meta.cpp
+==================================================
+
+==================================================
+FILE PATH: core/src/project.cpp
+LANGUAGE: C++
+BEGIN SOURCE
+==================================================
+#include "dc/project.h"
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <filesystem>
+#include <fstream>
+
+namespace fs = std::filesystem;
+
+namespace dc {
+
+static const int kUndoLimit = 60;
+
+Project Project::create(const std::string& dir, const std::string& name) {
+    std::error_code ec;
+    fs::create_directories(dir + "/originals", ec);
+    fs::create_directories(dir + "/work", ec);
+    fs::create_directories(dir + "/results", ec);
+    if (!fs::exists(dir + "/originals")) throw UserError("io", "Could not create the project folder.");
+    Project P;
+    P.dir = dir;
+    P.j = json{{"version", 1},
+               {"coreVersion", kCoreVersion},
+               {"id", fs::path(dir).filename().string()},
+               {"name", name},
+               {"createdAt", nowIso()},
+               {"modifiedAt", nowIso()},
+               {"overviewId", nullptr},
+               {"frames", json::array()},
+               {"nextId", 1},
+               {"edits",
+                {{"rot90", 0}, {"angle", 0.0}, {"crop", nullptr}, {"perspective", nullptr},
+                 {"color", {{"exposure", 0.0}, {"contrast", 0.0}, {"saturation", 0.0}, {"temperature", 0.0}, {"tint", 0.0}}},
+                 {"overrides", json::array()}}},
+               {"calibration", nullptr},
+               {"undo", json::array()},
+               {"redo", json::array()},
+               {"settings", {{"targetGain", 2.0}, {"maxScale", 8.0}, {"maxOutputMP", 400.0}}},
+               {"registration", nullptr},
+               {"result", nullptr},
+               {"job", nullptr}};
+    P.save();
+    return P;
+}
+
+Project Project::load(const std::string& dir) {
+    Project P;
+    P.dir = dir;
+    std::string path = dir + "/project.json";
+    if (!fileExists(path)) throw UserError("no_project", "Project not found.");
+    try {
+        P.j = json::parse(readFile(path));
+    } catch (const std::exception&) {
+        // a torn write cannot happen (atomic rename), but guard against external damage
+        throw UserError("corrupt_project", "The project file is damaged and could not be read.");
+    }
+    return P;
+}
+
+void Project::save() {
+    j["modifiedAt"] = nowIso();
+    atomicWriteFile(dir + "/project.json", j.dump(1));
+}
+
+json* Project::frame(const std::string& id) {
+    for (auto& f : j["frames"])
+        if (f["id"] == id) return &f;
+    return nullptr;
+}
+const json* Project::frame(const std::string& id) const {
+    for (auto& f : j["frames"])
+        if (f["id"] == id) return &f;
+    return nullptr;
+}
+json* Project::overview() {
+    if (j["overviewId"].is_null()) return nullptr;
+    return frame(j["overviewId"].get<std::string>());
+}
+std::vector<json*> Project::closeups(bool includeRemoved) {
+    std::vector<json*> out;
+    for (auto& f : j["frames"]) {
+        if (f["role"] != "closeup") continue;
+        if (!includeRemoved && f["user"].value("removed", false)) continue;
+        out.push_back(&f);
+    }
+    return out;
+}
+std::string Project::newId(const char* prefix) {
+    int n = j.value("nextId", 1);
+    j["nextId"] = n + 1;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%s%04d", prefix, n);
+    return buf;
+}
+std::string Project::workingSpace() const {
+    if (j["overviewId"].is_null()) return "sRGB";
+    const json* o = frame(j["overviewId"].get<std::string>());
+    return o ? o->at("meta").value("colorSpace", "sRGB") : "sRGB";
+}
+std::vector<uint8_t> Project::workingIcc() const {
+    std::string p = dir + "/work/working.icc";
+    if (!fileExists(p)) return {};
+    std::string s = readFile(p);
+    return std::vector<uint8_t>(s.begin(), s.end());
+}
+
+json Project::editable() const {
+    json e;
+    e["edits"] = j["edits"];
+    e["calibration"] = j["calibration"];
+    json fu = json::object();
+    for (auto& f : j["frames"]) fu[f["id"].get<std::string>()] = f["user"];
+    e["frames"] = fu;
+    return e;
+}
+void Project::applyEditable(const json& e) {
+    j["edits"] = e["edits"];
+    j["calibration"] = e["calibration"];
+    for (auto& f : j["frames"]) {
+        std::string id = f["id"];
+        if (e["frames"].contains(id)) f["user"] = e["frames"][id];
+    }
+}
+void Project::pushUndo() {
+    j["undo"].push_back(editable());
+    while ((int)j["undo"].size() > kUndoLimit) j["undo"].erase(j["undo"].begin());
+    j["redo"] = json::array();
+}
+bool Project::undo() {
+    if (j["undo"].empty()) return false;
+    j["redo"].push_back(editable());
+    json e = j["undo"].back();
+    j["undo"].erase(j["undo"].size() - 1);
+    applyEditable(e);
+    return true;
+}
+bool Project::redo() {
+    if (j["redo"].empty()) return false;
+    j["undo"].push_back(editable());
+    json e = j["redo"].back();
+    j["redo"].erase(j["redo"].size() - 1);
+    applyEditable(e);
+    return true;
+}
+
+std::string Project::inputHash() const {
+    // Everything that changes the composed pixels of the base (un-edited) output.
+    json h;
+    h["overview"] = j["overviewId"];
+    json fr = json::array();
+    for (auto& f : j["frames"]) {
+        if (f["role"] != "closeup") continue;
+        if (f["user"].value("removed", false)) continue;
+        json e;
+        e["id"] = f["id"];
+        e["included"] = f["user"].value("included", true);
+        e["status"] = f.contains("reg") ? f["reg"].value("status", "unprocessed") : "unprocessed";
+        if (f.contains("reg") && f["reg"].contains("H")) {
+            e["H"] = f["reg"]["H"];
+            e["k1"] = f["reg"].value("k1", 0.0);
+            e["mask"] = f["reg"].value("maskBits", "");
+        }
+        fr.push_back(e);
+    }
+    h["frames"] = fr;
+    h["overrides"] = j["edits"].value("overrides", json::array());
+    h["settings"] = j["settings"];
+    h["ovk1"] = j["registration"].is_null() ? 0.0 : j["registration"].value("overviewK1", 0.0);
+    std::string s = h.dump();
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)fnv1a(s.data(), s.size()));
+    return buf;
+}
+
+ImageMeta metaFromFrame(const json& f) {
+    const json& m = f.at("meta");
+    ImageMeta im;
+    im.format = m.value("format", "other");
+    im.storedW = m.value("storedW", 0);
+    im.storedH = m.value("storedH", 0);
+    im.bitDepth = m.value("bitDepth", 8);
+    im.orientation = m.value("orientation", 1);
+    im.colorSpace = m.value("colorSpace", "sRGB");
+    im.hasIcc = m.value("hasIcc", false);
+    im.exif = m.value("exif", json::object());
+    return im;
+}
+std::string framePath(const Project& P, const json& f) {
+    if (f.contains("working") && f["working"].is_string()) return P.abs(f["working"].get<std::string>());
+    return P.abs(f["file"].get<std::string>());
+}
+
+Radial overviewRadial(Project& P) {
+    json* o = P.overview();
+    if (!o) return Radial();
+    double k1 = P.j["registration"].is_null() ? 0.0 : P.j["registration"].value("overviewK1", 0.0);
+    return Radial((*o)["meta"]["width"].get<int>(), (*o)["meta"]["height"].get<int>(), k1);
+}
+
+std::vector<LoadedFrame> acceptedFrames(Project& P) {
+    std::vector<LoadedFrame> out;
+    for (json* fp : P.closeups()) {
+        json& f = *fp;
+        if (!f["user"].value("included", true)) continue;
+        if (!f.contains("reg") || f["reg"].value("status", "") != "accepted") continue;
+        LoadedFrame L;
+        L.id = f["id"];
+        L.model = FrameModel(f["meta"]["width"].get<int>(), f["meta"]["height"].get<int>(), H3::fromJson(f["reg"]["H"]), f["reg"].value("k1", 0.0));
+        L.quality = FrameQuality::fromJson(f["quality"]);
+        L.mgw = f["reg"].value("maskW", 0);
+        L.mgh = f["reg"].value("maskH", 0);
+        std::string bits = f["reg"].value("maskBits", "");
+        if ((int)bits.size() == L.mgw * L.mgh && !bits.empty()) {
+            L.mask.resize(bits.size());
+            for (size_t i = 0; i < bits.size(); i++) L.mask[i] = bits[i] == '1';
+        }
+        out.push_back(std::move(L));
+    }
+    return out;
+}
+
+// --------------------------------------------------------------------------------------------- add frame
+json addFrame(Project& P, const json& a, const Ctx& ctx) {
+    std::string rel = a.at("file");
+    std::string role = a.value("role", "closeup");
+    if (role == "overview" && !P.j["overviewId"].is_null()) throw UserError("has_overview", "This project already has an overview.");
+    if (role == "closeup" && P.j["overviewId"].is_null()) throw UserError("no_overview", "Add an overview photo first.");
+    json f;
+    f["role"] = role;
+    f["file"] = rel;
+    if (a.contains("working") && a["working"].is_string()) f["working"] = a["working"];
+    f["sidecars"] = a.value("sidecars", json::array());
+    f["source"] = a.value("source", "import");
+    f["originalName"] = a.value("originalName", "");
+    f["addedAt"] = nowIso();
+    f["capture"] = a.value("capture", json::object());  // camera-side metadata (lens id, AE/AF lock, calibration…)
+    std::string path = framePath(P, f);
+    ImageMeta meta = readMeta(path);
+    // container metadata of the ORIGINAL is authoritative for EXIF even when a working copy is decoded
+    if (f.contains("working")) {
+        try {
+            ImageMeta om = readMeta(P.abs(rel));
+            if (!om.exif.empty()) meta.exif = om.exif;
+        } catch (...) {
+        }
+        if (a.contains("exif") && a["exif"].is_object()) meta.exif.update(a["exif"]);
+    }
+    if (!fileLooksComplete(path, meta))
+        throw UserError("truncated", "This photo file is incomplete (it ends before the image does). It was probably cut off while being copied or downloaded; get the file again and re-import it.");
+    cv::Mat img;
+    if (meta.storedW == 0 || meta.storedH == 0) {
+        // unknown container: let the decoder tell us the size
+        img = loadOriented(path, meta, 1, "");
+        meta.storedW = img.cols;
+        meta.storedH = img.rows;
+    }
+    double mp = double(meta.storedW) * meta.storedH / 1e6;
+    if (mp > 110) throw UserError("too_large", "Photos above 110 megapixels are not supported on-device. Export a smaller copy and import that.");
+    if (meta.storedW < 320 || meta.storedH < 320) throw UserError("too_small", "This image is too small to be useful (minimum 320 px per side).");
+    ctx.report("Analyzing photo", 0.1);
+    if (img.empty()) img = loadOriented(path, meta, 1, "");
+    f["meta"] = meta.toJson();
+    json warn = json::array();
+    if (role == "overview") {
+        if (meta.hasIcc) {
+            std::string icc((const char*)meta.icc.data(), meta.icc.size());
+            atomicWriteFile(P.abs("work/working.icc"), icc);
+        }
+        if (meta.colorSpace == "unknown") warn.push_back("color_profile_unknown");
+    } else {
+        std::string ws = P.workingSpace();
+        if (meta.colorSpace != ws) {
+            if (meta.colorSpace == "unknown" || ws == "unknown") warn.push_back("color_profile_unknown");
+            else warn.push_back("color_converted");
+        }
+    }
+    if (meta.bitDepth > 8) warn.push_back("bit_depth_reduced");
+    FrameQuality q = analyzeQuality(img);
+    f["quality"] = q.toJson();
+    if (q.bestSigma > 2.2) warn.push_back("blurry");
+    if (q.clipHi > 0.05) warn.push_back("overexposed");
+    if (q.clipLo > 0.30) warn.push_back("underexposed");
+    if (q.glareFrac > 0.004) warn.push_back("glare");
+    if (q.texturedFrac < 0.15) warn.push_back("textureless");
+    f["warnings"] = warn;
+    // lens group: frames sharing optics share one radial distortion parameter
+    {
+        const json& e = meta.exif;
+        std::string sig = e.value("make", "") + "|" + e.value("model", "") + "|" + e.value("lens", "") + "|";
+        if (e.contains("focalLength")) sig += std::to_string((int)std::lround(e["focalLength"].get<double>() * 100));
+        sig += "|" + std::to_string(std::max(meta.storedW, meta.storedH)) + "x" + std::to_string(std::min(meta.storedW, meta.storedH));
+        if (f["capture"].contains("lensId")) sig += "|" + f["capture"]["lensId"].dump();
+        f["lensGroup"] = sig;
+    }
+    if (a.contains("hint") && a["hint"].is_object()) f["hint"] = a["hint"];
+    f["user"] = {{"included", true}, {"removed", false}, {"forceAccept", false}, {"manualPoints", json::array()}};
+    f["reg"] = {{"status", role == "overview" ? "anchor" : "unprocessed"}};
+    std::string id = a.contains("_id") ? a["_id"].get<std::string>() : P.newId(role == "overview" ? "ov" : "f");
+    f["id"] = id;
+    ctx.report("Analyzing photo", 0.7);
+    // thumbnail for lists (not used by any processing)
+    {
+        double s = 512.0 / std::max(img.cols, img.rows);
+        cv::Mat th;
+        if (s < 1) cv::resize(img, th, cv::Size(), s, s, cv::INTER_AREA);
+        else th = img;
+        cv::imwrite(P.abs("work/" + id + "_thumb.jpg"), th, {cv::IMWRITE_JPEG_QUALITY, 88});
+        f["thumb"] = "work/" + id + "_thumb.jpg";
+    }
+    P.j["frames"].push_back(f);
+    if (role == "overview") P.j["overviewId"] = id;
+    if (!a.value("_noSave", false)) P.save();
+    ctx.report("Analyzing photo", 1.0);
+    return f;
+}
+
+std::string reasonText(const std::string& c) {
+    static const std::map<std::string, std::string> t = {
+        {"no_match", "Not enough reliable matching detail was found between this photo and the overview or its neighbours. Take an intermediate photo from a little further back that shows this area plus some surrounding context."},
+        {"disconnected", "This photo matches other close-ups but none of them is connected to the overview, so its position would be a guess. Add an intermediate-distance photo linking this area to the overview."},
+        {"ambiguous_repeat", "The subject repeats here (pattern, tiles, similar text), so more than one position fits equally well. Capture a wider intermediate frame that includes a unique landmark, or place this photo manually with reference points."},
+        {"bad_geometry", "No consistent flat alignment was found: the best candidate would fold, mirror or collapse the photo. It may show a different subject or area, a repeating pattern, or a very oblique view. Retake it more squarely with more surrounding context."},
+        {"weak_match", "Only a few matches support this position and they cover a small part of the photo. Retake with more overlap with already-verified areas."},
+        {"content_mismatch", "After alignment the photo does not look like the overview at that position. It may show a different area, or the scene changed."},
+        {"low_similarity", "The aligned photo only partly resembles the overview (different lighting, glare, or a moved object). Check it before including it."},
+        {"no_detail_gain", "This photo is not closer or sharper than what is already available, so it adds no real detail."},
+        {"blurry", "This photo is blurred (focus or motion), so it adds no real detail. Hold steady, let focus settle, and retake."},
+        {"inconsistent", "Large parts of this photo do not agree with a flat subject (parallax from depth, reflections or movement). It was left out."},
+        {"parallax", "Parts of this photo shift relative to its neighbours in a way a flat surface cannot: the subject has depth, or the camera moved around a 3D object. Those parts are masked; planar stitching cannot represent them."},
+        {"high_residual", "This photo could not be aligned as precisely as a flat subject allows (lens distortion, a curved or uneven surface, or depth). Edges may break or double at its border, so it is left out unless you choose to use it."},
+        {"chain_only", "This photo is positioned only through neighbouring close-ups and could not be checked against the overview (no texture there)."},
+        {"conflict", "This photo's match to the overview disagrees with its neighbours. One of them is wrong (often a repeating pattern)."},
+        {"partial_mask", "Some regions of this photo were masked because they did not agree with the rest (reflection, depth or movement)."},
+        {"soft_regions", "Parts of this photo are blurrier than the overview (focus fall-off or motion). The overview is used in those parts."},
+        {"user_forced", "Included at your request although automatic checks were not confident."},
+        {"manual", "Placed using your reference points."},
+        {"overexposed", "Bright areas are clipped to white. Clipped highlights contain no detail and cannot be recovered; lower the exposure and retake."},
+        {"underexposed", "Large areas are nearly black; detail there is lost in noise."},
+        {"glare", "A reflection or glare patch was detected. Change the angle of the light or camera; glare hides real detail."},
+        {"textureless", "Most of this photo has no visible texture, which makes reliable alignment impossible there."},
+        {"color_profile_unknown", "The colour profile is not recognised; colours are used as-is."},
+        {"color_converted", "Converted to the overview's colour space."},
+        {"bit_depth_reduced", "Source has more than 8 bits per channel; processing uses 8 bits."},
+        {"exposure_mismatch", "Exposure or white balance differs noticeably from the overview; colours were matched at low frequency only."},
+        {"lens_distortion", "A lens distortion correction estimated from the overlaps was applied."},
+        {"excluded", "Excluded by you."},
+    };
+    auto it = t.find(c);
+    return it == t.end() ? c : it->second;
+}
+
+}  // namespace dc
+
+==================================================
+END SOURCE: core/src/project.cpp
+==================================================
+

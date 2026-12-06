@@ -1,0 +1,6215 @@
+==================================================
+FILE PATH: datasets/tools/build_docs.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""build_docs.py <tools_dir> <real_dir>
+
+Merges
+  tools/sets.json          local filename -> Commons title
+  tools/sets_notes.json    hand-written descriptions / caveats / per-file notes
+  tools/out/<set>.json     sanity.py results (and optional alternative-overview results)
+  Commons API metadata     (cached in tools/out/commons_meta.json)
+into real/sources.json and real/SOURCES.md.  Only reads image headers (Pillow) and hashes bytes.
+"""
+import hashlib
+import json
+import os
+import sys
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commons  # noqa: E402
+
+Image.MAX_IMAGE_PIXELS = 120_000_000
+tools, real = sys.argv[1], sys.argv[2]
+sets = json.load(open(os.path.join(tools, "sets.json"), encoding="utf-8"))
+notes = json.load(open(os.path.join(tools, "sets_notes.json"), encoding="utf-8"))
+cache_path = os.path.join(tools, "out", "commons_meta.json")
+cache = json.load(open(cache_path, encoding="utf-8")) if os.path.exists(cache_path) else {}
+
+order = [s for s in notes["order"] if s in sets]
+need = [t for s in order for _, t in sets[s]["files"] if t not in cache]
+if need:
+    info = commons.imageinfo(need)
+    for t in need:
+        cache[t] = commons.summarize(t, info[t])
+    json.dump(cache, open(cache_path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+
+
+def sha1(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def fmt_exif(e):
+    bits = []
+    if e.get("Model"):
+        bits.append(str(e["Model"]))
+    if e.get("DateTimeOriginal"):
+        bits.append(str(e["DateTimeOriginal"]))
+    if e.get("FocalLength"):
+        bits.append("f=%gmm" % e["FocalLength"])
+    return ", ".join(bits) if bits else "no EXIF"
+
+
+def independence(c, ov_exif):
+    """Evidence that the close-up is its own exposure rather than a crop of the overview file."""
+    e = c.get("exif", {})
+    ev = []
+    if e.get("DateTimeOriginal") and e.get("DateTimeOriginal") != ov_exif.get("DateTimeOriginal"):
+        ev.append("own EXIF timestamp")
+    if e.get("Model") and ov_exif.get("Model") and e["Model"] != ov_exif["Model"]:
+        ev.append("different camera")
+    s = c.get("scale_factor")
+    if s and s > 1.3:
+        ev.append("%.1fx more px per subject unit" % s)
+    if not ev:
+        return "UNVERIFIED"
+    return "yes (" + ", ".join(ev) + ")"
+
+
+def auto_verdict(c):
+    n = c.get("inliers", 0) or 0
+    if c.get("registers") and n >= 100:
+        return "registers cleanly"
+    if c.get("registers"):
+        return "registers, weak support (%d inliers)" % n
+    if c.get("scale_factor"):
+        return "does NOT pass the baseline threshold (%d inliers)" % n
+    return "does NOT register with the single-homography baseline (%d inliers)" % n
+
+
+SANITY_KEYS = ("inliers", "ratio_matches", "h_inlier_ratio", "fundamental_inliers", "h_over_f_inliers",
+               "scale_factor", "scale_at_corners", "anisotropy", "rms_px_work", "best_closeup_downscale",
+               "footprint_overview_px", "footprint_fraction_of_overview", "ncc_vs_overview", "registers",
+               "H_overview_to_closeup_original_px")
+HDR = ["| close-up | EXIF (camera, time, focal) | ratio matches | H inliers | H/F inliers | scale factor | scale range at corners | footprint (% of overview frame) | NCC | registers | independent capture? | verdict |",
+       "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+
+
+def sanity_row(local, c, indep, verdict):
+    cs = c.get("scale_at_corners")
+    return "| `%s` | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        local, fmt_exif(c.get("exif", {})), c.get("ratio_matches") or "-", c.get("inliers", 0),
+        c.get("h_over_f_inliers") if c.get("h_over_f_inliers") is not None else "-",
+        ("%.2f" % c["scale_factor"]) if c.get("scale_factor") else "-",
+        ("%.2f-%.2f" % (min(cs), max(cs))) if cs else "-",
+        ("%.1f" % (100 * c["footprint_fraction_of_overview"])) if c.get("footprint_fraction_of_overview") is not None else "-",
+        c.get("ncc_vs_overview") if c.get("ncc_vs_overview") is not None else "-",
+        "yes" if c.get("registers") else "NO", indep, verdict)
+
+
+out = {"generated_by": "datasets/tools/build_docs.py", "method": notes["method"], "sets": []}
+md = ["# Real photo sets for Detailed Capture evaluation", "", notes["intro"], "", "## Sanity-check method", "",
+      notes["method"], ""]
+total_bytes = 0
+for sname in order:
+    n = notes["sets"][sname]
+    chk = json.load(open(os.path.join(tools, "out", sname + ".json"), encoding="utf-8"))
+    by_file = {c["file"]: c for c in chk["closeups"]}
+    ovx = chk["overview"]["exif"]
+    alt = n.get("alt_overview")
+    alt_chk = json.load(open(os.path.join(tools, "out", alt["json"]), encoding="utf-8")) if alt else None
+    alt_by_file = {c["file"]: c for c in alt_chk["closeups"]} if alt else {}
+    entry = {"name": sname, "category": n["category"], "subject": n["subject"], "description": n["description"],
+             "caveats": n.get("caveats", []), "directory": "datasets/real/" + sname, "files": []}
+    md += ["## %s" % sname, "", "**Category:** %s  " % n["category"], "**Subject:** %s" % n["subject"], "",
+           n["description"], ""]
+    if n.get("caveats"):
+        md += ["Caveats:", ""] + ["- " + c for c in n["caveats"]] + [""]
+    md += ["| local file | title (Commons) | author | license | source page | original px | notes |",
+           "|---|---|---|---|---|---|---|"]
+    rows, alt_rows = [], []
+    for local, title in sets[sname]["files"]:
+        m = cache[title]
+        path = os.path.join(real, sname, local)
+        with Image.open(path) as im:
+            w, h = im.size
+            orient = im.getexif().get(0x0112, 1)
+        stored_px = [w, h]
+        if orient in (5, 6, 7, 8):  # displayed (EXIF-oriented) size, which is what cv2.imread and Commons report
+            w, h = h, w
+        size = os.path.getsize(path)
+        total_bytes += size
+        digest = sha1(path)
+        identical = (digest == m["sha1"])
+        fnote = n.get("file_notes", {}).get(local, "")
+        stem = os.path.splitext(local)[0]
+        role = "closeup" if stem.startswith("closeup") else stem  # overview / overview_alt
+        f = {"local": local, "role": role, "title": title, "author": m["author"], "uploader": m["uploader"],
+             "license": m["license"], "license_url": m["license_url"], "usage_terms": m["usage_terms"],
+             "source_page": m["page"], "download_url": m["url"], "original_px": [m["width"], m["height"]],
+             "local_px": [w, h], "stored_px": stored_px, "exif_orientation": orient, "megapixels": round(w * h / 1e6, 1), "bytes": size, "sha1": digest,
+             "is_original_bytes": identical, "date_original": m["date_original"], "notes": fnote}
+        if role == "overview":
+            f["exif"] = ovx
+        elif role == "overview_alt":
+            f["exif"] = alt_chk["overview"]["exif"]
+        else:
+            c = by_file[local]
+            v = n.get("verdicts", {}).get(local, {})
+            f["exif"] = c.get("exif", {})
+            f["sanity"] = {k: c.get(k) for k in SANITY_KEYS}
+            f["independent_capture"] = v.get("independent") or independence(c, ovx)
+            f["verdict"] = auto_verdict(c) + ("; " + v["note"] if v.get("note") else "")
+            rows.append(sanity_row(local, c, f["independent_capture"], f["verdict"]))
+            if alt:
+                ca = alt_by_file[local]
+                f["sanity_vs_overview_alt"] = {k: ca.get(k) for k in SANITY_KEYS}
+                alt_rows.append(sanity_row(local, ca, independence(ca, alt_chk["overview"]["exif"]), auto_verdict(ca)))
+        entry["files"].append(f)
+        md.append("| `%s` | %s | %s | %s | %s | %dx%d (%.1f MP) | %s |" % (
+            local, title.replace("File:", "").replace("|", "/"), m["author"] or m["uploader"], m["license"],
+            m["page"], w, h, w * h / 1e6, (fnote + ("" if identical else " (NOT original bytes)") + (
+                "" if orient == 1 else " [EXIF Orientation=%d: pixels stored as %dx%d]" % (orient, stored_px[0], stored_px[1]))).strip()))
+    md += ["", "Sanity check vs `%s` (overview EXIF: %s). Scale = close-up px per overview px at the close-up centre, original pixel units." % (
+        chk["overview"]["file"], fmt_exif(ovx)), ""] + HDR + rows + [""]
+    if alt:
+        md += ["Same close-ups vs `%s` (EXIF: %s). %s" % (alt["file"], fmt_exif(alt_chk["overview"]["exif"]), alt["text"]),
+               ""] + HDR + alt_rows + [""]
+    regs = [f for f in entry["files"] if f["role"] == "closeup"]
+    ok = [f for f in regs if f["sanity"]["registers"]]
+    sc = [f["sanity"]["scale_factor"] for f in ok]
+    entry["summary"] = {"closeups": len(regs), "registering": len(ok),
+                        "scale_factor_min": min(sc) if sc else None, "scale_factor_max": max(sc) if sc else None,
+                        "inliers_min": min(f["sanity"]["inliers"] for f in ok) if ok else None,
+                        "inliers_max": max(f["sanity"]["inliers"] for f in ok) if ok else None}
+    md += ["Summary: %d/%d close-ups register with the baseline; scale factors %s; inliers %s." % (
+        len(ok), len(regs), ("%.2f-%.2f" % (min(sc), max(sc))) if sc else "-",
+        ("%d-%d" % (entry["summary"]["inliers_min"], entry["summary"]["inliers_max"])) if ok else "-"),
+        "Footprint visualisation: `datasets/tools/out/%s_footprints.jpg`." % sname, ""]
+    out["sets"].append(entry)
+
+out["total_bytes"] = total_bytes
+md += ["## Totals", "", "%d files, %.1f MB (%.1f MiB)." % (
+    sum(len(s["files"]) for s in out["sets"]), total_bytes / 1e6, total_bytes / 2.0 ** 20), ""]
+for key, title in (("general_caveats", "General caveats"), ("rejected", "Candidates considered but not delivered"),
+                   ("unverified", "Not verified")):
+    if notes.get(key):
+        md += ["## " + title, ""] + ["- " + r for r in notes[key]] + [""]
+        out[key] = notes[key]
+json.dump(out, open(os.path.join(real, "sources.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+open(os.path.join(real, "SOURCES.md"), "w", encoding="utf-8").write("\n".join(md))
+print("wrote sources.json and SOURCES.md; total %.1f MB" % (total_bytes / 1e6))
+
+==================================================
+END SOURCE: datasets/tools/build_docs.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/catsearch.sh
+LANGUAGE: Shell
+BEGIN SOURCE
+==================================================
+#!/bin/sh
+# usage: catsearch.sh "search words" -> matching category names
+UA="DetailedCaptureEval/0.1 (research dataset collection)"
+curl -s -A "$UA" -G "https://commons.wikimedia.org/w/api.php" \
+  --data-urlencode "action=query" --data-urlencode "list=search" --data-urlencode "srsearch=$1" \
+  --data-urlencode "srnamespace=${2:-14}" --data-urlencode "srlimit=${3:-30}" --data-urlencode "format=json" | jq -r '.query.search[].title'
+
+==================================================
+END SOURCE: datasets/tools/catsearch.sh
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/commons.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""Polite Wikimedia Commons helper (stdlib only).
+
+  commons.py list   <Category:Name>                      -> title | WxH | uploader | license | date
+  commons.py thumbs <outdir> <Category:Name> [regex] [w] -> NNN.jpg thumbnails + index.txt
+  commons.py tthumbs <outdir> <w> <title> [<title>...]   -> thumbnails for explicit titles
+  commons.py info   <title> [<title>...]                 -> JSON metadata (license, author, urls, size)
+  commons.py get    <title> <outpath> [maxwidth]         -> download original (or rendition <= maxwidth)
+
+All requests are sequential, throttled, and honour HTTP 429 Retry-After.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API = "https://commons.wikimedia.org/w/api.php"
+UA = "DetailedCaptureEval/0.2 (one-off research dataset collection for an image registration benchmark; sequential, low volume)"
+# Per-host minimum gap between requests (seconds). upload.wikimedia.org (originals) is strictly
+# rate limited for scripted clients (HTTP 429, Retry-After 600 after a handful of quick requests).
+GAPS = {"upload.wikimedia.org": 30.0, "thumb.wikimedia.org": 3.0, "commons.wikimedia.org": 3.0}
+_last = {}
+
+
+def fetch(url, binary=False, tries=6):
+    host = urllib.parse.urlsplit(url).netloc
+    min_gap = GAPS.get(host, 3.0)
+    for attempt in range(tries):
+        gap = time.time() - _last.get(host, 0.0)
+        if gap < min_gap:
+            time.sleep(min_gap - gap)
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+            _last[host] = time.time()
+            return data if binary else data.decode("utf-8")
+        except urllib.error.HTTPError as e:
+            _last[host] = time.time()
+            if e.code in (429, 503):
+                wait = int(e.headers.get("Retry-After") or 30) + 2
+                sys.stderr.write("HTTP %d from %s, sleeping %ds\n" % (e.code, host, wait))
+                sys.stderr.flush()
+                time.sleep(min(wait, 700))
+                continue
+            raise
+    raise RuntimeError("giving up on " + url)
+
+
+def api(params):
+    params = dict(params, format="json", formatversion="2")
+    return json.loads(fetch(API + "?" + urllib.parse.urlencode(params)))
+
+
+def strip_html(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", s or "")).strip()
+
+
+def category_titles(cat, kinds="file|subcat"):
+    out, cont = [], {}
+    while True:
+        r = api(dict({"action": "query", "list": "categorymembers", "cmtitle": cat,
+                      "cmtype": kinds, "cmlimit": "500"}, **cont))
+        out += [m["title"] for m in r["query"]["categorymembers"]]
+        if "continue" not in r:
+            return sorted(out)
+        cont = r["continue"]
+
+
+def imageinfo(titles, width=None):
+    """Return {title: info-dict} for the given file titles (batched 40 per request)."""
+    res = {}
+    for i in range(0, len(titles), 40):
+        chunk = titles[i:i + 40]
+        p = {"action": "query", "titles": "|".join(chunk), "prop": "imageinfo",
+             "iiprop": "url|size|user|mime|sha1|extmetadata"}
+        if width:
+            p["iiurlwidth"] = str(width)
+        cont = {}
+        while True:
+            r = api(dict(p, **cont))
+            for pg in r["query"]["pages"]:
+                if "imageinfo" in pg:
+                    res[pg["title"]] = pg["imageinfo"][0]
+            if "continue" not in r:
+                break
+            cont = r["continue"]
+    return res
+
+
+def summarize(title, ii):
+    em = ii.get("extmetadata", {})
+    g = lambda k: strip_html(em.get(k, {}).get("value", ""))
+    return {
+        "title": title,
+        "width": ii.get("width"), "height": ii.get("height"), "bytes": ii.get("size"),
+        "mime": ii.get("mime"), "sha1": ii.get("sha1"),
+        "uploader": ii.get("user"),
+        "author": g("Artist"), "credit": g("Credit"),
+        "license": g("LicenseShortName"), "license_url": g("LicenseUrl"),
+        "usage_terms": g("UsageTerms"),
+        "date_original": g("DateTimeOriginal"),
+        "description": g("ImageDescription")[:300],
+        "url": ii.get("url", "").split("?")[0],
+        "page": ii.get("descriptionurl"),
+        "thumburl": ii.get("thumburl"),
+    }
+
+
+def main():
+    cmd = sys.argv[1]
+    if cmd == "list":
+        titles = category_titles(sys.argv[2])
+        files = [t for t in titles if t.startswith("File:")]
+        info = imageinfo(files)
+        for t in titles:
+            if t in info:
+                s = summarize(t, info[t])
+                print(" | ".join([t, "%sx%s" % (s["width"], s["height"]), s["uploader"] or "",
+                                  s["license"], s["date_original"][:22]]))
+            else:
+                print(t)
+    elif cmd in ("thumbs", "tthumbs"):
+        if cmd == "thumbs":
+            out, cat = sys.argv[2], sys.argv[3]
+            rx = re.compile(sys.argv[4] if len(sys.argv) > 4 else ".")
+            w = int(sys.argv[5]) if len(sys.argv) > 5 else 500
+            titles = [t for t in category_titles(cat, "file") if rx.search(t)]
+        else:
+            out, w, titles = sys.argv[2], int(sys.argv[3]), sys.argv[4:]
+        os.makedirs(out, exist_ok=True)
+        info = imageinfo(titles, w)
+        with open(os.path.join(out, "index.txt"), "w") as idx:
+            for n, t in enumerate(titles, 1):
+                if t not in info or not info[t].get("thumburl"):
+                    print("no thumb:", t)
+                    continue
+                dst = os.path.join(out, "%03d.jpg" % n)
+                with open(dst, "wb") as f:
+                    f.write(fetch(info[t]["thumburl"], binary=True))
+                line = "%03d %s | %sx%s | %s" % (n, t, info[t]["width"], info[t]["height"], info[t].get("user"))
+                idx.write(line + "\n")
+                print(line)
+    elif cmd == "info":
+        info = imageinfo(sys.argv[2:])
+        print(json.dumps([summarize(t, info[t]) for t in sys.argv[2:] if t in info], indent=1, ensure_ascii=False))
+    elif cmd == "get":
+        title, dst = sys.argv[2], sys.argv[3]
+        maxw = int(sys.argv[4]) if len(sys.argv) > 4 else None
+        ii = imageinfo([title], maxw)[title]
+        url = ii["thumburl"] if (maxw and ii["width"] > maxw) else ii["url"]
+        data = fetch(url, binary=True)
+        with open(dst, "wb") as f:
+            f.write(data)
+        print(dst, len(data), "bytes", "rendition<=%d" % maxw if (maxw and ii["width"] > maxw) else "original", url.split("?")[0])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
+
+==================================================
+END SOURCE: datasets/tools/commons.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/contact.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""Contact sheet of thumbnails: contact.py <dir> <out.jpg> [cols] [cell]"""
+import sys, os
+from PIL import Image, ImageDraw
+d, out = sys.argv[1], sys.argv[2]
+cols = int(sys.argv[3]) if len(sys.argv) > 3 else 6
+cell = int(sys.argv[4]) if len(sys.argv) > 4 else 300
+files = sorted(f for f in os.listdir(d) if f.lower().endswith(('.jpg', '.png', '.jpeg')))
+Image.MAX_IMAGE_PIXELS = 120_000_000
+rows = (len(files) + cols - 1) // cols
+sheet = Image.new('RGB', (cols * cell, rows * (cell + 16)), 'white')
+dr = ImageDraw.Draw(sheet)
+for i, f in enumerate(files):
+    try:
+        im = Image.open(os.path.join(d, f)); im.draft('RGB', (cell * 2, cell * 2)); im = im.convert('RGB')
+    except Exception as e:
+        print('bad', f, e); continue
+    im.thumbnail((cell - 4, cell - 4))
+    x, y = (i % cols) * cell, (i // cols) * (cell + 16)
+    sheet.paste(im, (x + 2, y + 16))
+    dr.text((x + 4, y + 2), os.path.splitext(f)[0], fill='red')
+sheet.save(out, quality=85)
+print(out, sheet.size)
+
+==================================================
+END SOURCE: datasets/tools/contact.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/crop.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""crop.py <image> <out.jpg> <cx_frac> <cy_frac> <size_px> [resize_to]  -- save a centred full-resolution crop (QA viewing aid)"""
+import sys
+from PIL import Image, ImageOps
+Image.MAX_IMAGE_PIXELS = 120_000_000
+im = ImageOps.exif_transpose(Image.open(sys.argv[1])).convert("RGB")
+cx, cy, n = float(sys.argv[3]) * im.width, float(sys.argv[4]) * im.height, int(sys.argv[5])
+box = (int(cx - n / 2), int(cy - n / 2), int(cx + n / 2), int(cy + n / 2))
+c = im.crop(box)
+if len(sys.argv) > 6:
+    c = c.resize((int(sys.argv[6]), int(sys.argv[6])), Image.LANCZOS)
+c.save(sys.argv[2], quality=90)
+print(im.size, box)
+
+==================================================
+END SOURCE: datasets/tools/crop.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/fetch_originals.sh
+LANGUAGE: Shell
+BEGIN SOURCE
+==================================================
+#!/bin/sh
+# usage: fetch_originals.sh <urls.tsv> <real_dir> [gap_seconds]
+# Sequential download of Commons originals with curl. Skips files already complete, waits <gap> seconds between
+# requests and honours HTTP 429 Retry-After (upload.wikimedia.org allows only a handful of originals per window).
+UA="DetailedCaptureEval/0.2 (one-off research dataset collection for an image registration benchmark; sequential, low volume)"
+tsv="$1"; real="$2"; gap="${3:-100}"
+tab="$(printf '\t')"
+while IFS="$tab" read -r set local bytes url; do
+  dst="$real/$set/$local"; mkdir -p "$real/$set"
+  if [ -f "$dst" ] && [ "$(stat -c %s "$dst")" = "$bytes" ]; then echo "have $set/$local"; continue; fi
+  tries=0
+  while :; do
+    tries=$((tries+1))
+    code=$(curl -s -A "$UA" -D "$dst.hdr" -o "$dst.part" -w '%{http_code}' "$url")
+    if [ "$code" = "200" ] && [ "$(stat -c %s "$dst.part")" = "$bytes" ]; then
+      mv "$dst.part" "$dst"; rm -f "$dst.hdr"; echo "got  $set/$local $bytes"; sleep "$gap"; break
+    fi
+    ra=$(grep -i '^retry-after:' "$dst.hdr" | tr -dc '0-9'); rm -f "$dst.part" "$dst.hdr"
+    [ -z "$ra" ] && ra=120
+    echo "HTTP $code for $set/$local, waiting $((ra+5))s (try $tries)"
+    if [ "$tries" -ge 8 ]; then echo "FAILED $set/$local"; break; fi
+    sleep $((ra+5))
+  done
+done < "$tsv"
+echo ALL-DONE
+
+==================================================
+END SOURCE: datasets/tools/fetch_originals.sh
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/make_urls.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""make_urls.py <sets.json> <out.tsv>  -> lines: set<TAB>local<TAB>bytes<TAB>original_url  (one batched API query per set)"""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commons
+man = json.load(open(sys.argv[1], encoding="utf-8"))
+with open(sys.argv[2], "w", encoding="utf-8") as out:
+    for name, s in man.items():
+        info = commons.imageinfo([t for _, t in s["files"]])
+        for local, title in s["files"]:
+            out.write("%s\t%s\t%d\t%s\n" % (name, local, info[title]["size"], info[title]["url"].split("?")[0]))
+print("ok")
+
+==================================================
+END SOURCE: datasets/tools/make_urls.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/alexander_mosaic_sailko.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "set": "alexander_mosaic_sailko",
+ "overview": {
+  "file": "overview.jpg",
+  "original_size": [
+   3188,
+   2332
+  ],
+  "exif": {
+   "size": [
+    3188,
+    2332
+   ],
+   "Make": "Canon",
+   "Model": "Canon PowerShot G12",
+   "DateTime": "2013:11:29 11:35:44",
+   "DateTimeOriginal": "2013:11:29 11:35:44",
+   "FocalLength": 6.1,
+   "ExposureTime": 0.03333333333333333,
+   "FNumber": 2.8,
+   "ISOSpeedRatings": 250
+  },
+  "work_scale": 1.0,
+  "keypoints": 60000
+ },
+ "params": {
+  "max_side": 4000,
+  "ratio": 0.75,
+  "ransac": "USAC_MAGSAC thr 3 px (work px)"
+ },
+ "closeups": [
+  {
+   "file": "closeup_01.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:25",
+    "DateTimeOriginal": "2013:11:29 11:36:25",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 400
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 242,
+     "inliers": 113,
+     "rms_px_work": 1.945549488067627
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 539,
+     "inliers": 345,
+     "rms_px_work": 1.775217056274414
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 4205,
+     "ratio_matches": 499,
+     "inliers": 431,
+     "rms_px_work": 1.2403450012207031
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1238,
+     "ratio_matches": 304,
+     "inliers": 281,
+     "rms_px_work": 1.0039576292037964
+    }
+   ],
+   "fundamental_inliers": 484,
+   "h_over_f_inliers": 0.89,
+   "h_inlier_ratio": 0.864,
+   "inliers": 431,
+   "ratio_matches": 499,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.2403450012207031,
+   "scale_factor": 3.684,
+   "scale_at_corners": [
+    2.906,
+    2.232,
+    4.521,
+    5.359
+   ],
+   "anisotropy": 1.133,
+   "footprint_overview_px": [
+    [
+     311.8,
+     375.6
+    ],
+    [
+     1511.9,
+     240.1
+    ],
+    [
+     1261.4,
+     1142.9
+    ],
+    [
+     490.3,
+     1136.2
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.11,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.838,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.0927233887138716,
+     -0.725557914372845,
+     -691.8743968560746
+    ],
+    [
+     0.23045562092644872,
+     2.041221178231185,
+     -838.4723018628981
+    ],
+    [
+     9.415813791061931e-05,
+     -0.00040804726133691633,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_02.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:17",
+    "DateTimeOriginal": "2013:11:29 11:36:17",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 320
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 376,
+     "inliers": 101,
+     "rms_px_work": 1.8056838512420654
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 886,
+     "inliers": 475,
+     "rms_px_work": 1.8551008701324463
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 9042,
+     "ratio_matches": 1316,
+     "inliers": 952,
+     "rms_px_work": 1.475844383239746
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2239,
+     "ratio_matches": 751,
+     "inliers": 712,
+     "rms_px_work": 1.239808440208435
+    }
+   ],
+   "fundamental_inliers": 1300,
+   "h_over_f_inliers": 0.732,
+   "h_inlier_ratio": 0.723,
+   "inliers": 952,
+   "ratio_matches": 1316,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.475844383239746,
+   "scale_factor": 5.022,
+   "scale_at_corners": [
+    3.848,
+    3.982,
+    6.297,
+    6.14
+   ],
+   "anisotropy": 1.056,
+   "footprint_overview_px": [
+    [
+     941.0,
+     649.9
+    ],
+    [
+     1776.0,
+     655.1
+    ],
+    [
+     1672.4,
+     1222.6
+    ],
+    [
+     1059.2,
+     1228.5
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0558,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.782,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.23785386187164,
+     -0.6611084759687352,
+     -2617.288127182068
+    ],
+    [
+     -0.016204486345502887,
+     2.6259269776846996,
+     -1691.425122046124
+    ],
+    [
+     -1.8415249994644105e-05,
+     -0.00034668394646140824,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_03.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:14",
+    "DateTimeOriginal": "2013:11:29 11:36:14",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 320
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 13,
+     "inliers": 6,
+     "rms_px_work": 0.001287055667489767
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 313,
+     "inliers": 201,
+     "rms_px_work": 1.5827805995941162
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 6308,
+     "ratio_matches": 1011,
+     "inliers": 835,
+     "rms_px_work": 1.7194390296936035
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1852,
+     "ratio_matches": 686,
+     "inliers": 644,
+     "rms_px_work": 1.217363953590393
+    }
+   ],
+   "fundamental_inliers": 991,
+   "h_over_f_inliers": 0.843,
+   "h_inlier_ratio": 0.826,
+   "inliers": 835,
+   "ratio_matches": 1011,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.7194390296936035,
+   "scale_factor": 5.914,
+   "scale_at_corners": [
+    5.38,
+    5.318,
+    6.466,
+    6.532
+   ],
+   "anisotropy": 1.006,
+   "footprint_overview_px": [
+    [
+     1088.6,
+     1007.2
+    ],
+    [
+     1746.2,
+     1009.8
+    ],
+    [
+     1701.5,
+     1477.2
+    ],
+    [
+     1124.0,
+     1471.7
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0387,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.755,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.472596169594775,
+     -0.3414519449892641,
+     -4524.753589748387
+    ],
+    [
+     -0.016388605874266295,
+     4.140652598106237,
+     -4152.7356204493835
+    ],
+    [
+     1.0257839719975366e-05,
+     -0.00020980971036662534,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_04.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:35:52",
+    "DateTimeOriginal": "2013:11:29 11:35:52",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 320
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12001,
+     "ratio_matches": 937,
+     "inliers": 429,
+     "rms_px_work": 1.715686321258545
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 4029,
+     "inliers": 2333,
+     "rms_px_work": 1.6505721807479858
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 7905,
+     "ratio_matches": 3262,
+     "inliers": 2437,
+     "rms_px_work": 1.4789676666259766
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2311,
+     "ratio_matches": 1188,
+     "inliers": 1172,
+     "rms_px_work": 1.2201850414276123
+    }
+   ],
+   "fundamental_inliers": 3239,
+   "h_over_f_inliers": 0.752,
+   "h_inlier_ratio": 0.747,
+   "inliers": 2437,
+   "ratio_matches": 3262,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.4789676666259766,
+   "scale_factor": 2.426,
+   "scale_at_corners": [
+    2.264,
+    2.067,
+    2.592,
+    2.804
+   ],
+   "anisotropy": 1.018,
+   "footprint_overview_px": [
+    [
+     1174.0,
+     382.6
+    ],
+    [
+     2782.7,
+     324.7
+    ],
+    [
+     2684.8,
+     1503.4
+    ],
+    [
+     1294.9,
+     1493.5
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.2309,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.77,
+   "H_overview_to_closeup_original_px": [
+    [
+     2.3840017261103164,
+     -0.25932357971553666,
+     -2699.63890608426
+    ],
+    [
+     0.07607387931436803,
+     2.113053010888651,
+     -897.8616411334585
+    ],
+    [
+     3.421182938133794e-05,
+     -0.000122547303829247,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_05.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:35:56",
+    "DateTimeOriginal": "2013:11:29 11:35:56",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 320
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 49,
+     "inliers": 23,
+     "rms_px_work": 1.4401555061340332
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 2233,
+     "inliers": 1126,
+     "rms_px_work": 1.806488037109375
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 8006,
+     "ratio_matches": 2720,
+     "inliers": 1840,
+     "rms_px_work": 1.734075665473938
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2454,
+     "ratio_matches": 1202,
+     "inliers": 1150,
+     "rms_px_work": 1.4019211530685425
+    }
+   ],
+   "fundamental_inliers": 2697,
+   "h_over_f_inliers": 0.682,
+   "h_inlier_ratio": 0.676,
+   "inliers": 1840,
+   "ratio_matches": 2720,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.734075665473938,
+   "scale_factor": 3.254,
+   "scale_at_corners": [
+    2.873,
+    2.887,
+    3.652,
+    3.637
+   ],
+   "anisotropy": 1.035,
+   "footprint_overview_px": [
+    [
+     1842.9,
+     579.8
+    ],
+    [
+     3042.3,
+     584.0
+    ],
+    [
+     2970.9,
+     1440.3
+    ],
+    [
+     1945.8,
+     1439.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.1283,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.798,
+   "H_overview_to_closeup_original_px": [
+    [
+     2.752392077158808,
+     -0.3295657326254247,
+     -4881.289856859541
+    ],
+    [
+     -0.008624976691749492,
+     2.470233260437776,
+     -1416.4007703671555
+    ],
+    [
+     -1.9128855681745376e-06,
+     -0.0001534299421179729,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_06.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:36",
+    "DateTimeOriginal": "2013:11:29 11:36:36",
+    "FocalLength": 7.407,
+    "ExposureTime": 0.025,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 400
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12001,
+     "ratio_matches": 103,
+     "inliers": 56,
+     "rms_px_work": 1.6478102207183838
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 1425,
+     "inliers": 951,
+     "rms_px_work": 1.628217101097107
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 8410,
+     "ratio_matches": 2128,
+     "inliers": 1916,
+     "rms_px_work": 1.626844882965088
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2441,
+     "ratio_matches": 976,
+     "inliers": 949,
+     "rms_px_work": 0.9574058055877686
+    }
+   ],
+   "fundamental_inliers": 2087,
+   "h_over_f_inliers": 0.918,
+   "h_inlier_ratio": 0.9,
+   "inliers": 1916,
+   "ratio_matches": 2128,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.626844882965088,
+   "scale_factor": 4.147,
+   "scale_at_corners": [
+    3.37,
+    3.343,
+    4.975,
+    5.006
+   ],
+   "anisotropy": 1.062,
+   "footprint_overview_px": [
+    [
+     1449.9,
+     515.7
+    ],
+    [
+     2432.9,
+     514.4
+    ],
+    [
+     2321.4,
+     1207.9
+    ],
+    [
+     1566.8,
+     1206.0
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0809,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.791,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.198304606045801,
+     -0.5414296397383888,
+     -4358.157072016499
+    ],
+    [
+     0.0035075106276267706,
+     2.609452317431818,
+     -1350.8108149695452
+    ],
+    [
+     4.334301092669473e-06,
+     -0.0002887672965870311,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_07.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:08",
+    "DateTimeOriginal": "2013:11:29 11:36:08",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 250
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 31,
+     "inliers": 7,
+     "rms_px_work": 0.7566762566566467
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12001,
+     "ratio_matches": 166,
+     "inliers": 54,
+     "rms_px_work": 1.6313480138778687
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 6293,
+     "ratio_matches": 800,
+     "inliers": 532,
+     "rms_px_work": 1.7413088083267212
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1645,
+     "ratio_matches": 583,
+     "inliers": 564,
+     "rms_px_work": 1.46836256980896
+    }
+   ],
+   "fundamental_inliers": 581,
+   "h_over_f_inliers": 0.971,
+   "h_inlier_ratio": 0.967,
+   "inliers": 564,
+   "ratio_matches": 583,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 1.46836256980896,
+   "scale_factor": 6.48,
+   "scale_at_corners": [
+    5.83,
+    6.056,
+    7.153,
+    6.914
+   ],
+   "anisotropy": 1.017,
+   "footprint_overview_px": [
+    [
+     1846.8,
+     1036.9
+    ],
+    [
+     2438.7,
+     1031.0
+    ],
+    [
+     2419.4,
+     1453.2
+    ],
+    [
+     1890.6,
+     1468.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0322,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.738,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.492316518178668,
+     -0.45668248915186044,
+     -7822.7625055621365
+    ],
+    [
+     0.04220344101621871,
+     4.233828089512178,
+     -4467.944469756809
+    ],
+    [
+     -3.3416294430224504e-05,
+     -0.00018311254378983142,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_08.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:58",
+    "DateTimeOriginal": "2013:11:29 11:36:58",
+    "FocalLength": 12.074,
+    "ExposureTime": 0.0125,
+    "FNumber": 3.5,
+    "ISOSpeedRatings": 800
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 57,
+     "inliers": 16,
+     "rms_px_work": 1.977529764175415
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 76,
+     "inliers": 45,
+     "rms_px_work": 1.7557367086410522
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 12000,
+     "ratio_matches": 332,
+     "inliers": 293,
+     "rms_px_work": 1.383015751838684
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1956,
+     "ratio_matches": 305,
+     "inliers": 301,
+     "rms_px_work": 0.8268396258354187
+    }
+   ],
+   "fundamental_inliers": 303,
+   "h_over_f_inliers": 0.993,
+   "h_inlier_ratio": 0.987,
+   "inliers": 301,
+   "ratio_matches": 305,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 0.8268396258354187,
+   "scale_factor": 10.893,
+   "scale_at_corners": [
+    10.163,
+    10.525,
+    11.64,
+    11.266
+   ],
+   "anisotropy": 1.024,
+   "footprint_overview_px": [
+    [
+     1933.7,
+     1061.1
+    ],
+    [
+     2277.1,
+     1062.8
+    ],
+    [
+     2270.1,
+     1314.0
+    ],
+    [
+     1949.4,
+     1317.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0113,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.853,
+   "H_overview_to_closeup_original_px": [
+    [
+     7.430754573205842,
+     -0.4532876832163511,
+     -13888.200139830355
+    ],
+    [
+     -0.035873280470784245,
+     7.1201730368033695,
+     -7485.653910167034
+    ],
+    [
+     -4.7160321307824865e-05,
+     -0.0001820737381339477,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_09.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:44",
+    "DateTimeOriginal": "2013:11:29 11:36:44",
+    "FocalLength": 12.074,
+    "ExposureTime": 0.02,
+    "FNumber": 3.5,
+    "ISOSpeedRatings": 800
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 57,
+     "inliers": 12,
+     "rms_px_work": 1.121429443359375
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12001,
+     "ratio_matches": 84,
+     "inliers": 57,
+     "rms_px_work": 1.8597787618637085
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 8747,
+     "ratio_matches": 521,
+     "inliers": 490,
+     "rms_px_work": 1.2468987703323364
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2247,
+     "ratio_matches": 501,
+     "inliers": 497,
+     "rms_px_work": 0.7203339338302612
+    }
+   ],
+   "fundamental_inliers": 498,
+   "h_over_f_inliers": 0.998,
+   "h_inlier_ratio": 0.992,
+   "inliers": 497,
+   "ratio_matches": 501,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 0.7203339338302612,
+   "scale_factor": 7.902,
+   "scale_at_corners": [
+    6.692,
+    6.738,
+    9.177,
+    9.126
+   ],
+   "anisotropy": 1.122,
+   "footprint_overview_px": [
+    [
+     2137.5,
+     662.1
+    ],
+    [
+     2623.8,
+     662.9
+    ],
+    [
+     2586.4,
+     1032.4
+    ],
+    [
+     2190.7,
+     1033.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.022,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.834,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.529679564055597,
+     -0.7935372508875718,
+     -11294.304337733782
+    ],
+    [
+     -0.0071694624112365775,
+     4.441080323673254,
+     -2924.9986865921965
+    ],
+    [
+     -6.277240283680374e-06,
+     -0.00037186025115585973,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_10.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:02",
+    "DateTimeOriginal": "2013:11:29 11:36:02",
+    "FocalLength": 6.1,
+    "ExposureTime": 0.03333333333333333,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 320
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 36,
+     "inliers": 11,
+     "rms_px_work": 0.9624103307723999
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 302,
+     "inliers": 146,
+     "rms_px_work": 1.8038315773010254
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 8382,
+     "ratio_matches": 1381,
+     "inliers": 929,
+     "rms_px_work": 1.8663082122802734
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2364,
+     "ratio_matches": 917,
+     "inliers": 876,
+     "rms_px_work": 1.4374260902404785
+    }
+   ],
+   "fundamental_inliers": 1365,
+   "h_over_f_inliers": 0.681,
+   "h_inlier_ratio": 0.673,
+   "inliers": 929,
+   "ratio_matches": 1381,
+   "best_closeup_downscale": 0.25,
+   "rms_px_work": 1.8663082122802734,
+   "scale_factor": 5.608,
+   "scale_at_corners": [
+    5.16,
+    5.071,
+    6.068,
+    6.162
+   ],
+   "anisotropy": 1.026,
+   "footprint_overview_px": [
+    [
+     2114.4,
+     840.2
+    ],
+    [
+     2797.8,
+     858.6
+    ],
+    [
+     2749.4,
+     1355.3
+    ],
+    [
+     2142.7,
+     1333.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.043,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.758,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.735988724632878,
+     -0.27115939061020206,
+     -9786.132219647847
+    ],
+    [
+     -0.1163672004522184,
+     4.3181040291432025,
+     -3381.909615413423
+    ],
+    [
+     2.0284197676801178e-05,
+     -0.00019903268401659508,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_11.jpg",
+   "exif": {
+    "size": [
+     3648,
+     2736
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot G12",
+    "DateTime": "2013:11:29 11:36:51",
+    "DateTimeOriginal": "2013:11:29 11:36:51",
+    "FocalLength": 12.074,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 3.5,
+    "ISOSpeedRatings": 800
+   },
+   "original_size": [
+    3648,
+    2736
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12001,
+     "ratio_matches": 31,
+     "inliers": 8,
+     "rms_px_work": 0.7169965505599976
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 31,
+     "inliers": 10,
+     "rms_px_work": 0.7927985191345215
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 12000,
+     "ratio_matches": 121,
+     "inliers": 81,
+     "rms_px_work": 1.448059320449829
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1038,
+     "ratio_matches": 101,
+     "inliers": 97,
+     "rms_px_work": 1.1056642532348633
+    }
+   ],
+   "fundamental_inliers": 100,
+   "h_over_f_inliers": 0.97,
+   "h_inlier_ratio": 0.96,
+   "inliers": 97,
+   "ratio_matches": 101,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 1.1056642532348633,
+   "scale_factor": 14.187,
+   "scale_at_corners": [
+    13.542,
+    14.203,
+    14.841,
+    14.17
+   ],
+   "anisotropy": 1.039,
+   "footprint_overview_px": [
+    [
+     2528.5,
+     1195.4
+    ],
+    [
+     2785.0,
+     1191.9
+    ],
+    [
+     2788.8,
+     1385.2
+    ],
+    [
+     2540.0,
+     1394.6
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0067,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.812,
+   "H_overview_to_closeup_original_px": [
+    [
+     9.283502727524947,
+     -0.539785249124108,
+     -22827.732877561502
+    ],
+    [
+     0.12135590334272608,
+     8.977284199770995,
+     -11038.194931564934
+    ],
+    [
+     -8.348686766218539e-05,
+     -9.580906144098537e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  }
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/out/alexander_mosaic_sailko.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/claudian_table_alt.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "set": "claudian_alt",
+ "overview": {
+  "file": "overview.jpg",
+  "original_size": [
+   6808,
+   5103
+  ],
+  "exif": {
+   "size": [
+    6808,
+    5103
+   ],
+   "Make": "NIKON CORPORATION",
+   "Model": "NIKON D850",
+   "DateTime": "2019:01:26 12:25:58",
+   "Software": "DxO PhotoLab 2.1.2",
+   "DateTimeOriginal": "2019:01:26 12:25:58",
+   "FocalLength": 58.0,
+   "FocalLengthIn35mmFilm": 58,
+   "ExposureTime": 0.016666666666666666,
+   "FNumber": 5.6,
+   "ISOSpeedRatings": 4000
+  },
+  "work_scale": 0.5875440658049353,
+  "keypoints": 60000
+ },
+ "params": {
+  "max_side": 4000,
+  "ratio": 0.75,
+  "ransac": "USAC_MAGSAC thr 3 px (work px)"
+ },
+ "closeups": [
+  {
+   "file": "closeup_01.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:05",
+    "DateTimeOriginal": "2025:06:22 10:46:05",
+    "FocalLength": 17.762,
+    "ExposureTime": 0.1,
+    "FNumber": 5.0,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 2912,
+     "ratio_matches": 64,
+     "inliers": 5,
+     "rms_px_work": 9.553513518767431e-05
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 2820,
+     "ratio_matches": 69,
+     "inliers": 7,
+     "rms_px_work": 0.00011418632493587211
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 2795,
+     "ratio_matches": 64,
+     "inliers": 11,
+     "rms_px_work": 1.4797444343566895
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 2354,
+     "ratio_matches": 61,
+     "inliers": 9,
+     "rms_px_work": 0.7551417350769043
+    }
+   ],
+   "fundamental_inliers": 13,
+   "h_over_f_inliers": 0.846,
+   "h_inlier_ratio": 0.172,
+   "inliers": 11,
+   "ratio_matches": 64,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.4797444343566895,
+   "scale_factor": 4.968,
+   "scale_at_corners": [
+    4.889,
+    5.054,
+    5.047,
+    4.882
+   ],
+   "anisotropy": 1.001,
+   "footprint_overview_px": [
+    [
+     4217.5,
+     3219.7
+    ],
+    [
+     5261.1,
+     3220.7
+    ],
+    [
+     5266.9,
+     3994.3
+    ],
+    [
+     4222.3,
+     4010.6
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0235,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.672,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.480454948058731,
+     -0.027651739891197385,
+     -18807.09996756877
+    ],
+    [
+     -0.00440840774051303,
+     4.537718318376651,
+     -14591.300347780152
+    ],
+    [
+     -1.9369297520883998e-05,
+     1.2233434239878815e-06,
+     1.0
+    ]
+   ],
+   "registers": false
+  },
+  {
+   "file": "closeup_02.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:09",
+    "DateTimeOriginal": "2025:06:22 10:46:09",
+    "FocalLength": 11.862,
+    "ExposureTime": 0.07692307692307693,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 199,
+     "inliers": 7,
+     "rms_px_work": 0.0016914558364078403
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 173,
+     "inliers": 6,
+     "rms_px_work": 8.721124322619289e-05
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 6167,
+     "ratio_matches": 117,
+     "inliers": 16,
+     "rms_px_work": 1.2410565614700317
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1252,
+     "ratio_matches": 32,
+     "inliers": 13,
+     "rms_px_work": 0.563988983631134
+    }
+   ],
+   "fundamental_inliers": 22,
+   "h_over_f_inliers": 0.727,
+   "h_inlier_ratio": 0.137,
+   "inliers": 16,
+   "ratio_matches": 117,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.2410565614700317,
+   "scale_factor": 3.232,
+   "scale_at_corners": [
+    3.218,
+    3.335,
+    3.245,
+    3.129
+   ],
+   "anisotropy": 1.005,
+   "footprint_overview_px": [
+    [
+     3937.9,
+     3038.7
+    ],
+    [
+     5525.9,
+     3044.1
+    ],
+    [
+     5551.7,
+     4234.4
+    ],
+    [
+     3934.6,
+     4258.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0556,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.552,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.1496626116701365,
+     0.00865868345657819,
+     -12429.468156472478
+    ],
+    [
+     -0.010952701597314837,
+     3.2095745503357773,
+     -9709.758493039566
+    ],
+    [
+     -1.4715132598406665e-05,
+     1.516252918780965e-05,
+     1.0
+    ]
+   ],
+   "registers": false
+  },
+  {
+   "file": "closeup_03.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:26",
+    "DateTimeOriginal": "2025:06:22 10:46:26",
+    "FocalLength": 12.539,
+    "ExposureTime": 0.125,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 1575,
+     "ratio_matches": 45,
+     "inliers": 4,
+     "rms_px_work": 0.0019370850641280413
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 1480,
+     "ratio_matches": 40,
+     "inliers": 5,
+     "rms_px_work": 0.0
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 1520,
+     "ratio_matches": 38,
+     "inliers": 6,
+     "rms_px_work": 1.1353483200073242
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1143,
+     "ratio_matches": 24,
+     "inliers": 5,
+     "rms_px_work": 4.166585495113395e-05
+    }
+   ],
+   "inliers": 6,
+   "registers": false,
+   "verdict": "no homography found"
+  },
+  {
+   "file": "closeup_04.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:31",
+    "DateTimeOriginal": "2025:06:22 10:46:31",
+    "FocalLength": 12.539,
+    "ExposureTime": 0.07692307692307693,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 11750,
+     "ratio_matches": 167,
+     "inliers": 6,
+     "rms_px_work": 1.16781747341156
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 7351,
+     "ratio_matches": 116,
+     "inliers": 6,
+     "rms_px_work": 7.047732651699334e-05
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 4277,
+     "ratio_matches": 67,
+     "inliers": 5,
+     "rms_px_work": 0.05211341753602028
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1430,
+     "ratio_matches": 26,
+     "inliers": 6,
+     "rms_px_work": 0.8159209489822388
+    }
+   ],
+   "inliers": 6,
+   "registers": false,
+   "verdict": "no homography found"
+  },
+  {
+   "file": "closeup_05.jpg",
+   "exif": {
+    "size": [
+     7878,
+     5251
+    ],
+    "Make": "NIKON CORPORATION",
+    "Model": "NIKON D850",
+    "DateTime": "2019:01:26 12:27:51",
+    "Software": "DxO PhotoLab 2.1.2",
+    "DateTimeOriginal": "2019:01:26 12:27:51",
+    "FocalLength": 70.0,
+    "FocalLengthIn35mmFilm": 70,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 3200
+   },
+   "original_size": [
+    7878,
+    5251
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.5077430820005078,
+     "keypoints": 12000,
+     "ratio_matches": 283,
+     "inliers": 174,
+     "rms_px_work": 1.3452869653701782
+    },
+    {
+     "closeup_downscale": 0.2538715410002539,
+     "keypoints": 12000,
+     "ratio_matches": 422,
+     "inliers": 312,
+     "rms_px_work": 1.010817050933838
+    },
+    {
+     "closeup_downscale": 0.12693577050012694,
+     "keypoints": 7606,
+     "ratio_matches": 548,
+     "inliers": 475,
+     "rms_px_work": 0.5725076794624329
+    },
+    {
+     "closeup_downscale": 0.06346788525006347,
+     "keypoints": 2051,
+     "ratio_matches": 195,
+     "inliers": 176,
+     "rms_px_work": 0.36177974939346313
+    }
+   ],
+   "fundamental_inliers": 483,
+   "h_over_f_inliers": 0.983,
+   "h_inlier_ratio": 0.867,
+   "inliers": 475,
+   "ratio_matches": 548,
+   "best_closeup_downscale": 0.1269,
+   "rms_px_work": 0.5725076794624329,
+   "scale_factor": 4.175,
+   "scale_at_corners": [
+    4.092,
+    4.248,
+    4.258,
+    4.101
+   ],
+   "anisotropy": 1.001,
+   "footprint_overview_px": [
+    [
+     3447.8,
+     2279.8
+    ],
+    [
+     5336.7,
+     2274.1
+    ],
+    [
+     5350.7,
+     3516.3
+    ],
+    [
+     3465.0,
+     3553.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0683,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.839,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.8838045825335437,
+     -0.052397849177655775,
+     -13271.001353122738
+    ],
+    [
+     0.011834925007909095,
+     3.9308274088028643,
+     -9002.389440933683
+    ],
+    [
+     -1.2473987472660428e-05,
+     -9.499938608538817e-07,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_06.jpg",
+   "exif": {
+    "size": [
+     4128,
+     3096
+    ],
+    "Make": "samsung",
+    "Model": "SM-J500FN",
+    "DateTime": "2019:01:20 11:21:02",
+    "Software": "J500FNXXS1BQG1",
+    "DateTimeOriginal": "2019:01:20 11:21:02",
+    "FocalLength": 3.7,
+    "FocalLengthIn35mmFilm": 28,
+    "ExposureTime": 0.058823529411764705,
+    "FNumber": 1.9,
+    "ISOSpeedRatings": 200
+   },
+   "original_size": [
+    3096,
+    4128
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.9689922480620154,
+     "keypoints": 12001,
+     "ratio_matches": 394,
+     "inliers": 161,
+     "rms_px_work": 1.5542900562286377
+    },
+    {
+     "closeup_downscale": 0.4844961240310077,
+     "keypoints": 12000,
+     "ratio_matches": 693,
+     "inliers": 444,
+     "rms_px_work": 1.769865870475769
+    },
+    {
+     "closeup_downscale": 0.24224806201550386,
+     "keypoints": 3644,
+     "ratio_matches": 355,
+     "inliers": 301,
+     "rms_px_work": 1.2448159456253052
+    },
+    {
+     "closeup_downscale": 0.12112403100775193,
+     "keypoints": 1337,
+     "ratio_matches": 120,
+     "inliers": 99,
+     "rms_px_work": 0.6727442145347595
+    }
+   ],
+   "fundamental_inliers": 549,
+   "h_over_f_inliers": 0.809,
+   "h_inlier_ratio": 0.641,
+   "inliers": 444,
+   "ratio_matches": 693,
+   "best_closeup_downscale": 0.4845,
+   "rms_px_work": 1.769865870475769,
+   "scale_factor": 1.453,
+   "scale_at_corners": [
+    1.541,
+    1.65,
+    1.367,
+    1.265
+   ],
+   "anisotropy": 1.005,
+   "footprint_overview_px": [
+    [
+     2275.9,
+     128.7
+    ],
+    [
+     4278.0,
+     182.8
+    ],
+    [
+     4403.2,
+     2968.0
+    ],
+    [
+     2125.2,
+     3053.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.1759,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.86,
+   "H_overview_to_closeup_original_px": [
+    [
+     1.408962615534586,
+     0.07254638373312444,
+     -3215.922600573456
+    ],
+    [
+     -0.0415411807640767,
+     1.535343054047603,
+     -103.0087823020876
+    ],
+    [
+     -2.239314020114179e-05,
+     4.489488604001533e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  }
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/out/claudian_table_alt.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/claudian_table.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "set": "claudian_table",
+ "overview": {
+  "file": "overview.jpg",
+  "original_size": [
+   3931,
+   2832
+  ],
+  "exif": {
+   "size": [
+    3931,
+    2832
+   ],
+   "Make": "NIKON CORPORATION",
+   "Model": "NIKON D7500",
+   "DateTime": "2025:12:26 14:36:04",
+   "Software": "Adobe Photoshop 25.7 (Windows)",
+   "DateTimeOriginal": "2025:06:24 14:27:01",
+   "FocalLength": 24.0,
+   "FocalLengthIn35mmFilm": 36,
+   "ExposureTime": 0.07692307692307693,
+   "FNumber": 5.6,
+   "ISOSpeedRatings": 800
+  },
+  "work_scale": 1.0,
+  "keypoints": 60000
+ },
+ "params": {
+  "max_side": 4000,
+  "ratio": 0.75,
+  "ransac": "USAC_MAGSAC thr 3 px (work px)"
+ },
+ "closeups": [
+  {
+   "file": "closeup_01.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:05",
+    "DateTimeOriginal": "2025:06:22 10:46:05",
+    "FocalLength": 17.762,
+    "ExposureTime": 0.1,
+    "FNumber": 5.0,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 2912,
+     "ratio_matches": 215,
+     "inliers": 116,
+     "rms_px_work": 1.8123812675476074
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 2820,
+     "ratio_matches": 229,
+     "inliers": 170,
+     "rms_px_work": 1.312951683998108
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 2795,
+     "ratio_matches": 232,
+     "inliers": 187,
+     "rms_px_work": 0.7544607520103455
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 2354,
+     "ratio_matches": 184,
+     "inliers": 145,
+     "rms_px_work": 0.3934517204761505
+    }
+   ],
+   "fundamental_inliers": 189,
+   "h_over_f_inliers": 0.989,
+   "h_inlier_ratio": 0.806,
+   "inliers": 187,
+   "ratio_matches": 232,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 0.7544607520103455,
+   "scale_factor": 8.267,
+   "scale_at_corners": [
+    8.176,
+    8.386,
+    8.358,
+    8.148
+   ],
+   "anisotropy": 1.003,
+   "footprint_overview_px": [
+    [
+     2461.7,
+     1821.7
+    ],
+    [
+     3087.9,
+     1823.8
+    ],
+    [
+     3088.7,
+     2290.3
+    ],
+    [
+     2461.0,
+     2296.2
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0265,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.908,
+   "H_overview_to_closeup_original_px": [
+    [
+     7.697143631023605,
+     0.011209452606791973,
+     -18968.569473571617
+    ],
+    [
+     -0.02597990921495641,
+     7.766783307044542,
+     -14084.756081502215
+    ],
+    [
+     -2.54118338353107e-05,
+     4.5461292251923485e-06,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_02.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:09",
+    "DateTimeOriginal": "2025:06:22 10:46:09",
+    "FocalLength": 11.862,
+    "ExposureTime": 0.07692307692307693,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 394,
+     "inliers": 166,
+     "rms_px_work": 1.7596073150634766
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 393,
+     "inliers": 219,
+     "rms_px_work": 1.2836562395095825
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 6167,
+     "ratio_matches": 317,
+     "inliers": 203,
+     "rms_px_work": 0.7084617614746094
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1252,
+     "ratio_matches": 83,
+     "inliers": 60,
+     "rms_px_work": 0.34044238924980164
+    }
+   ],
+   "fundamental_inliers": 234,
+   "h_over_f_inliers": 0.936,
+   "h_inlier_ratio": 0.557,
+   "inliers": 219,
+   "ratio_matches": 393,
+   "best_closeup_downscale": 0.3858,
+   "rms_px_work": 1.2836562395095825,
+   "scale_factor": 5.374,
+   "scale_at_corners": [
+    5.296,
+    5.495,
+    5.453,
+    5.254
+   ],
+   "anisotropy": 1.003,
+   "footprint_overview_px": [
+    [
+     2289.0,
+     1712.6
+    ],
+    [
+     3250.7,
+     1714.6
+    ],
+    [
+     3256.0,
+     2429.6
+    ],
+    [
+     2289.3,
+     2445.5
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0627,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.848,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.028859140879908,
+     -0.0019357032697053047,
+     -11507.79544582901
+    ],
+    [
+     -0.010824884410962157,
+     5.09956624746969,
+     -8708.65190136309
+    ],
+    [
+     -2.4257624471929603e-05,
+     6.881653137511322e-06,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_03.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:26",
+    "DateTimeOriginal": "2025:06:22 10:46:26",
+    "FocalLength": 12.539,
+    "ExposureTime": 0.125,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 1575,
+     "ratio_matches": 64,
+     "inliers": 18,
+     "rms_px_work": 1.7990515232086182
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 1480,
+     "ratio_matches": 72,
+     "inliers": 25,
+     "rms_px_work": 1.0772377252578735
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 1520,
+     "ratio_matches": 69,
+     "inliers": 32,
+     "rms_px_work": 0.7627633810043335
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1143,
+     "ratio_matches": 58,
+     "inliers": 32,
+     "rms_px_work": 0.45915406942367554
+    }
+   ],
+   "fundamental_inliers": 36,
+   "h_over_f_inliers": 0.889,
+   "h_inlier_ratio": 0.464,
+   "inliers": 32,
+   "ratio_matches": 69,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 0.7627633810043335,
+   "scale_factor": 10.442,
+   "scale_at_corners": [
+    11.337,
+    10.334,
+    9.572,
+    10.55
+   ],
+   "anisotropy": 1.017,
+   "footprint_overview_px": [
+    [
+     3310.5,
+     2237.3
+    ],
+    [
+     3793.5,
+     2237.9
+    ],
+    [
+     3802.6,
+     2624.5
+    ],
+    [
+     3295.4,
+     2599.6
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0167,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.875,
+   "H_overview_to_closeup_original_px": [
+    [
+     45.92948730095723,
+     1.9205049621880574,
+     -156346.87446876522
+    ],
+    [
+     -0.05462738116122527,
+     45.28643543636129,
+     -101137.48296677267
+    ],
+    [
+     0.000529633899034357,
+     0.0005674927174377408,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_04.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3888
+    ],
+    "Make": "Canon",
+    "Model": "Canon PowerShot SX720 HS",
+    "DateTime": "2025:06:22 10:46:31",
+    "DateTimeOriginal": "2025:06:22 10:46:31",
+    "FocalLength": 12.539,
+    "ExposureTime": 0.07692307692307693,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3888
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 11750,
+     "ratio_matches": 231,
+     "inliers": 16,
+     "rms_px_work": 1.9588284492492676
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 7351,
+     "ratio_matches": 139,
+     "inliers": 29,
+     "rms_px_work": 1.7725510597229004
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 4277,
+     "ratio_matches": 89,
+     "inliers": 29,
+     "rms_px_work": 1.008334755897522
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1430,
+     "ratio_matches": 79,
+     "inliers": 40,
+     "rms_px_work": 0.5960718989372253
+    }
+   ],
+   "fundamental_inliers": 47,
+   "h_over_f_inliers": 0.851,
+   "h_inlier_ratio": 0.506,
+   "inliers": 40,
+   "ratio_matches": 79,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 0.5960718989372253,
+   "scale_factor": 9.877,
+   "scale_at_corners": [
+    9.851,
+    9.607,
+    9.904,
+    10.15
+   ],
+   "anisotropy": 1.016,
+   "footprint_overview_px": [
+    [
+     3160.7,
+     1723.7
+    ],
+    [
+     3687.2,
+     1719.1
+    ],
+    [
+     3679.8,
+     2118.8
+    ],
+    [
+     3163.7,
+     2116.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0186,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.802,
+   "H_overview_to_closeup_original_px": [
+    [
+     10.13573339634865,
+     -0.07899005032458298,
+     -31899.621383790975
+    ],
+    [
+     0.0864244203834483,
+     9.814765796808658,
+     -17191.260034419338
+    ],
+    [
+     3.186964904855753e-05,
+     -5.1151852219963075e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_05.jpg",
+   "exif": {
+    "size": [
+     7878,
+     5251
+    ],
+    "Make": "NIKON CORPORATION",
+    "Model": "NIKON D850",
+    "DateTime": "2019:01:26 12:27:51",
+    "Software": "DxO PhotoLab 2.1.2",
+    "DateTimeOriginal": "2019:01:26 12:27:51",
+    "FocalLength": 70.0,
+    "FocalLengthIn35mmFilm": 70,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 3200
+   },
+   "original_size": [
+    7878,
+    5251
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.5077430820005078,
+     "keypoints": 12000,
+     "ratio_matches": 86,
+     "inliers": 5,
+     "rms_px_work": 0.00033652462298050523
+    },
+    {
+     "closeup_downscale": 0.2538715410002539,
+     "keypoints": 12000,
+     "ratio_matches": 96,
+     "inliers": 15,
+     "rms_px_work": 0.860671877861023
+    },
+    {
+     "closeup_downscale": 0.12693577050012694,
+     "keypoints": 7606,
+     "ratio_matches": 98,
+     "inliers": 38,
+     "rms_px_work": 0.9398786425590515
+    },
+    {
+     "closeup_downscale": 0.06346788525006347,
+     "keypoints": 2051,
+     "ratio_matches": 51,
+     "inliers": 28,
+     "rms_px_work": 0.5962927937507629
+    }
+   ],
+   "fundamental_inliers": 45,
+   "h_over_f_inliers": 0.844,
+   "h_inlier_ratio": 0.388,
+   "inliers": 38,
+   "ratio_matches": 98,
+   "best_closeup_downscale": 0.1269,
+   "rms_px_work": 0.9398786425590515,
+   "scale_factor": 6.92,
+   "scale_at_corners": [
+    6.77,
+    7.056,
+    7.071,
+    6.785
+   ],
+   "anisotropy": 1.004,
+   "footprint_overview_px": [
+    [
+     1995.3,
+     1251.7
+    ],
+    [
+     3133.6,
+     1253.1
+    ],
+    [
+     3141.3,
+     2002.3
+    ],
+    [
+     2004.8,
+     2021.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0776,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.681,
+   "H_overview_to_closeup_original_px": [
+    [
+     6.414028644073952,
+     -0.07924223054482865,
+     -12698.646494632281
+    ],
+    [
+     -0.007595272464131253,
+     6.48664468530016,
+     -8104.330314602925
+    ],
+    [
+     -2.2775089258644585e-05,
+     -1.4739900155834285e-06,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_06.jpg",
+   "exif": {
+    "size": [
+     4128,
+     3096
+    ],
+    "Make": "samsung",
+    "Model": "SM-J500FN",
+    "DateTime": "2019:01:20 11:21:02",
+    "Software": "J500FNXXS1BQG1",
+    "DateTimeOriginal": "2019:01:20 11:21:02",
+    "FocalLength": 3.7,
+    "FocalLengthIn35mmFilm": 28,
+    "ExposureTime": 0.058823529411764705,
+    "FNumber": 1.9,
+    "ISOSpeedRatings": 200
+   },
+   "original_size": [
+    3096,
+    4128
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.9689922480620154,
+     "keypoints": 12001,
+     "ratio_matches": 119,
+     "inliers": 7,
+     "rms_px_work": 0.00029180743149481714
+    },
+    {
+     "closeup_downscale": 0.4844961240310077,
+     "keypoints": 12000,
+     "ratio_matches": 167,
+     "inliers": 15,
+     "rms_px_work": 1.3525696992874146
+    },
+    {
+     "closeup_downscale": 0.24224806201550386,
+     "keypoints": 3644,
+     "ratio_matches": 68,
+     "inliers": 23,
+     "rms_px_work": 1.1086082458496094
+    },
+    {
+     "closeup_downscale": 0.12112403100775193,
+     "keypoints": 1337,
+     "ratio_matches": 20,
+     "inliers": 10,
+     "rms_px_work": 0.37341028451919556
+    }
+   ],
+   "fundamental_inliers": 26,
+   "h_over_f_inliers": 0.885,
+   "h_inlier_ratio": 0.338,
+   "inliers": 23,
+   "ratio_matches": 68,
+   "best_closeup_downscale": 0.2422,
+   "rms_px_work": 1.1086082458496094,
+   "scale_factor": 2.409,
+   "scale_at_corners": [
+    2.514,
+    2.703,
+    2.306,
+    2.127
+   ],
+   "anisotropy": 1.014,
+   "footprint_overview_px": [
+    [
+     1286.7,
+     -68.9
+    ],
+    [
+     2497.6,
+     -27.5
+    ],
+    [
+     2561.7,
+     1660.2
+    ],
+    [
+     1211.4,
+     1707.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.1992,
+   "footprint_convex": true,
+   "ncc_vs_overview": -0.012,
+   "H_overview_to_closeup_original_px": [
+    [
+     2.3004402897171063,
+     0.0974302907542749,
+     -2953.191495219117
+    ],
+    [
+     -0.08379510602961646,
+     2.453449556509942,
+     276.79261459998804
+    ],
+    [
+     -3.893646431741456e-05,
+     6.116649578293772e-05,
+     1.0
+    ]
+   ],
+   "registers": false
+  }
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/out/claudian_table.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/commons_meta.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 01.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 01.JPG",
+  "width": 3188,
+  "height": 2332,
+  "bytes": 5042592,
+  "mime": "image/jpeg",
+  "sha1": "699acbb414e5ac1bd9d1ec84b0c17246c6130420",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:35:44",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_01.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_01.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 02.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 02.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 5100776,
+  "mime": "image/jpeg",
+  "sha1": "08498287f051da67b516c1a0623f7f612c3a8843",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:25",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_02.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_02.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 03.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 03.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 5889219,
+  "mime": "image/jpeg",
+  "sha1": "ac4233b93f983a2956bc7414c886c6e53dede576",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:17",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/0/0b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_03.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_03.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 04.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 04.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 6709345,
+  "mime": "image/jpeg",
+  "sha1": "5930dc500b119757af89fdf01cc59bf830e7f0ca",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:14",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/7/71/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_04.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_04.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 05.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 05.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 6733737,
+  "mime": "image/jpeg",
+  "sha1": "7c39947ed7950214a9bd41c2efeb3c7862406b7a",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:35:52",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/6/69/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_05.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_05.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 06.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 06.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 6809622,
+  "mime": "image/jpeg",
+  "sha1": "162f19cb6eb8d14b7956ac9d76c52673e99c5d45",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:35:56",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_06.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_06.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 07.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 07.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 6759365,
+  "mime": "image/jpeg",
+  "sha1": "6581d92d46f679ba1c6c34505a25095a111dbcb9",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:36",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_07.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_07.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 08.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 08.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 6850116,
+  "mime": "image/jpeg",
+  "sha1": "70946e9e877eb8029b432c878c92f5535969d123",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:08",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/0/0c/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_08.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_08.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 09.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 09.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 5912111,
+  "mime": "image/jpeg",
+  "sha1": "5d287e5ee7363e3a733fb02841cadb9db138b5ba",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:58",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_09.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_09.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 10.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 10.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 7225477,
+  "mime": "image/jpeg",
+  "sha1": "17bd1bd178275c28c08655a08f62b66a6d8922df",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:44",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_10.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_10.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 11.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 11.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 7065985,
+  "mime": "image/jpeg",
+  "sha1": "59097ed7d17cfd8c13ed60473327127596957b7c",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:02",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/5/59/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_11.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_11.JPG",
+  "thumburl": null
+ },
+ "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 12.JPG": {
+  "title": "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 12.JPG",
+  "width": 3648,
+  "height": 2736,
+  "bytes": 5255071,
+  "mime": "image/jpeg",
+  "sha1": "1b15783f4e7b85fa137a39436b3895d6df045e62",
+  "uploader": "Sailko",
+  "author": "Sailko",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "29 November 2013, 11:36:51",
+  "description": "Mosaics in the Museo Archeologico (Naples)",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_12.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Battaglia_di_isso,_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria,_125-120_ac_ca._da_casa_del_fauno_a_pompei,_10020,_12.JPG",
+  "thumburl": null
+ },
+ "File:Sicilia - Galleria delle Carte Geografiche -FG.jpg": {
+  "title": "File:Sicilia - Galleria delle Carte Geografiche -FG.jpg",
+  "width": 5470,
+  "height": 4446,
+  "bytes": 5496715,
+  "mime": "image/jpeg",
+  "sha1": "029d8b532858d8953f842e9c91be6c0f2e4428e8",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "2022-12-10 14:50:57",
+  "description": "Sicilia - Galleria delle Carte Geografiche",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Sicilia_-_Galleria_delle_Carte_Geografiche_-FG.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sicilia_-_Galleria_delle_Carte_Geografiche_-FG.jpg",
+  "thumburl": null
+ },
+ "File:Sicilia. Galleria delle carte geografiche. Musei Vaticani -FG7.jpg": {
+  "title": "File:Sicilia. Galleria delle carte geografiche. Musei Vaticani -FG7.jpg",
+  "width": 6000,
+  "height": 4000,
+  "bytes": 5830752,
+  "mime": "image/jpeg",
+  "sha1": "3c3d4932d87ae9be69b1191864f18c4f5cab00c6",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 15:57:51",
+  "description": "Sicilia. Galleria delle carte geografiche. Musei Vaticani",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/1/14/Sicilia._Galleria_delle_carte_geografiche._Musei_Vaticani_-FG7.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sicilia._Galleria_delle_carte_geografiche._Musei_Vaticani_-FG7.jpg",
+  "thumburl": null
+ },
+ "File:Veduta di Messina. Sicilia. Galleria delle carte geografiche -FG.jpg": {
+  "title": "File:Veduta di Messina. Sicilia. Galleria delle carte geografiche -FG.jpg",
+  "width": 3550,
+  "height": 3550,
+  "bytes": 3272140,
+  "mime": "image/jpeg",
+  "sha1": "b439ee214a59f9f0faee96551c528b7128f653a8",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 15:58:00",
+  "description": "Veduta di Messina. Sicilia. Galleria delle carte geografiche. Musei Vaticani.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/1/14/Veduta_di_Messina._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Veduta_di_Messina._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "thumburl": null
+ },
+ "File:Veduta di Siracusa. Sicilia. Galleria delle carte geografiche -FG.jpg": {
+  "title": "File:Veduta di Siracusa. Sicilia. Galleria delle carte geografiche -FG.jpg",
+  "width": 5098,
+  "height": 4000,
+  "bytes": 5148071,
+  "mime": "image/jpeg",
+  "sha1": "5f12ca7bccc8dbd402bfdb300c8511b98d0b30f5",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 15:58:08",
+  "description": "Veduta di Siracusa. Sicilia. Galleria delle carte geografiche. Musei Vaticani.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Veduta_di_Siracusa._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Veduta_di_Siracusa._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "thumburl": null
+ },
+ "File:Veduta di Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg": {
+  "title": "File:Veduta di Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg",
+  "width": 2666,
+  "height": 4000,
+  "bytes": 4954732,
+  "mime": "image/jpeg",
+  "sha1": "f9ef1dd2a835e6d93c7b480c35e96b6d92d72840",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 15:58:16",
+  "description": "Veduta di Palermo. Sicilia. Galleria delle carte geografiche. Musei Vaticani.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/7/73/Veduta_di_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Veduta_di_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "thumburl": null
+ },
+ "File:Vedute di Messina Siracusa e Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg": {
+  "title": "File:Vedute di Messina Siracusa e Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg",
+  "width": 6000,
+  "height": 4000,
+  "bytes": 7647596,
+  "mime": "image/jpeg",
+  "sha1": "296e76ebea87288a87489aff0ac099c776991b94",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 15:58:26",
+  "description": "Vedute di Messina Siracusa e Palermo. Sicilia. Galleria delle carte geografiche",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Vedute_di_Messina_Siracusa_e_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Vedute_di_Messina_Siracusa_e_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg",
+  "thumburl": null
+ },
+ "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG4.jpg": {
+  "title": "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG4.jpg",
+  "width": 3102,
+  "height": 4654,
+  "bytes": 5992987,
+  "mime": "image/jpeg",
+  "sha1": "06360cb87e401d6fe7e1775e21e36c2224983d5b",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 16:00:20",
+  "description": "Sicilia. Galleria delle carte geografiche, Musei Vaticani",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Sicilia._Galleria_delle_carte_geografiche%2C_Musei_Vaticani_-FG4.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sicilia._Galleria_delle_carte_geografiche,_Musei_Vaticani_-FG4.jpg",
+  "thumburl": null
+ },
+ "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG5.jpg": {
+  "title": "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG5.jpg",
+  "width": 4670,
+  "height": 3628,
+  "bytes": 6437291,
+  "mime": "image/jpeg",
+  "sha1": "8aef8bd548e6511dfe76774296af9472cfb6cf74",
+  "uploader": "Fabrizio Garrisi",
+  "author": "Fabrizio Garrisi",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2022-12-10 16:00:32",
+  "description": "Sicilia. Galleria delle carte geografiche, Musei Vaticani",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/7/78/Sicilia._Galleria_delle_carte_geografiche%2C_Musei_Vaticani_-FG5.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sicilia._Galleria_delle_carte_geografiche,_Musei_Vaticani_-FG5.jpg",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 01.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 01.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 8610627,
+  "mime": "image/jpeg",
+  "sha1": "061f1195604a17501b87810a71a6afbf07abb901",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:01",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/2/20/Sarc%C3%B3fago_de_Portonaccio._01.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._01.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 02.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 02.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 6819498,
+  "mime": "image/jpeg",
+  "sha1": "9a691bad1079af8660ab38f9be439c40d3271f69",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:14",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Sarc%C3%B3fago_de_Portonaccio._02.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._02.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 03.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 03.JPG",
+  "width": 3456,
+  "height": 5184,
+  "bytes": 7767439,
+  "mime": "image/jpeg",
+  "sha1": "67b6f535d769cb8e91cf2ea54edfb411beb83bb0",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:23",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Sarc%C3%B3fago_de_Portonaccio._03.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._03.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 04.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 04.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 7709641,
+  "mime": "image/jpeg",
+  "sha1": "03d6772df81ce7bb05661c365653d2dd88a0a6ab",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:34",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Sarc%C3%B3fago_de_Portonaccio._04.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._04.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 05.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 05.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 8374115,
+  "mime": "image/jpeg",
+  "sha1": "56bcb1dfe0a122b755f67b76a56071fc8ac1c55b",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:43",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/d/dd/Sarc%C3%B3fago_de_Portonaccio._05.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._05.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 06.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 06.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 7236140,
+  "mime": "image/jpeg",
+  "sha1": "b7e62c531f76f22eee1a2269b080c63c986673ae",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:34:56",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/Sarc%C3%B3fago_de_Portonaccio._06.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._06.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 07.jpg": {
+  "title": "File:Sarcófago de Portonaccio. 07.jpg",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 5398902,
+  "mime": "image/jpeg",
+  "sha1": "65809d026b9183a5ea4a1b18d8af5f3e023069b0",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:35:02",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/Sarc%C3%B3fago_de_Portonaccio._07.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._07.jpg",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 08.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 08.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 8186944,
+  "mime": "image/jpeg",
+  "sha1": "1d0d30260da89551c4e4965366210adb37be549c",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:35:14",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/2/23/Sarc%C3%B3fago_de_Portonaccio._08.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._08.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 09.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 09.JPG",
+  "width": 3456,
+  "height": 5184,
+  "bytes": 6437344,
+  "mime": "image/jpeg",
+  "sha1": "353174ab928d6c47f400e545344fb56066418f35",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:35:34",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Sarc%C3%B3fago_de_Portonaccio._09.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._09.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 10.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 10.JPG",
+  "width": 3456,
+  "height": 5184,
+  "bytes": 6404319,
+  "mime": "image/jpeg",
+  "sha1": "8cd9a7979a7fd5fc564b9383ca5377488ec1ae65",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:35:43",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/5/57/Sarc%C3%B3fago_de_Portonaccio._10.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._10.JPG",
+  "thumburl": null
+ },
+ "File:Sarcófago de Portonaccio. 11.JPG": {
+  "title": "File:Sarcófago de Portonaccio. 11.JPG",
+  "width": 5184,
+  "height": 3456,
+  "bytes": 8077922,
+  "mime": "image/jpeg",
+  "sha1": "89ffce09dd60c8c89b58ef6bd23b2740740f5e6b",
+  "uploader": "MiguelHermoso",
+  "author": "Miguel Hermoso Cuesta",
+  "credit": "Own work",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 3.0",
+  "date_original": "2014-02-28 17:35:51",
+  "description": "Palazzo Massimo alle Terme. Sarcófago de Portonaccio.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Sarc%C3%B3fago_de_Portonaccio._11.JPG",
+  "page": "https://commons.wikimedia.org/wiki/File:Sarc%C3%B3fago_de_Portonaccio._11.JPG",
+  "thumburl": null
+ },
+ "File:Lyon - Lugdunum Musée et théâtres romains 6746.jpg": {
+  "title": "File:Lyon - Lugdunum Musée et théâtres romains 6746.jpg",
+  "width": 3931,
+  "height": 2832,
+  "bytes": 8326840,
+  "mime": "image/jpeg",
+  "sha1": "8782c8e19eaf122b4a03381c3ee72f1cc99ccf60",
+  "uploader": "Phyrexian",
+  "author": "Phyrexian",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "Taken on 24 June 2025",
+  "description": "The Lugdunum Musée et Théâtres in Lyon, France.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Lyon_-_Lugdunum_Mus%C3%A9e_et_th%C3%A9%C3%A2tres_romains_6746.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Lyon_-_Lugdunum_Mus%C3%A9e_et_th%C3%A9%C3%A2tres_romains_6746.jpg",
+  "thumburl": null
+ },
+ "File:Tabula Claudiana Lugdunum AD12 n1.jpg": {
+  "title": "File:Tabula Claudiana Lugdunum AD12 n1.jpg",
+  "width": 6808,
+  "height": 5103,
+  "bytes": 23833229,
+  "mime": "image/jpeg",
+  "sha1": "352a73100cb0908d25f8514a5858cc2b70e188b6",
+  "uploader": "Jastrow",
+  "author": "Marie-Lan Nguyen",
+  "credit": "Own work",
+  "license": "Public domain",
+  "license_url": "",
+  "usage_terms": "Public domain",
+  "date_original": "2019-01-26",
+  "description": "",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/a/a7/Tabula_Claudiana_Lugdunum_AD12_n1.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Tabula_Claudiana_Lugdunum_AD12_n1.jpg",
+  "thumburl": null
+ },
+ "File:Table claudienne - ligatures - 01.jpg": {
+  "title": "File:Table claudienne - ligatures - 01.jpg",
+  "width": 5184,
+  "height": 3888,
+  "bytes": 5752695,
+  "mime": "image/jpeg",
+  "sha1": "0da6b5646ba9cce08ac8cb4641e658a71ddad875",
+  "uploader": "Sukkoria",
+  "author": "Sukkoria",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "2025-06-22 10:46:05",
+  "description": "Détails de la table claudienne",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/4/45/Table_claudienne_-_ligatures_-_01.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Table_claudienne_-_ligatures_-_01.jpg",
+  "thumburl": null
+ },
+ "File:Table claudienne - ligatures - 02.jpg": {
+  "title": "File:Table claudienne - ligatures - 02.jpg",
+  "width": 5184,
+  "height": 3888,
+  "bytes": 6507954,
+  "mime": "image/jpeg",
+  "sha1": "f59465f18be1415d4497ba8bb8ae3a6e5902169c",
+  "uploader": "Sukkoria",
+  "author": "Sukkoria",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "2025-06-22 10:46:09",
+  "description": "Détails de la table claudienne",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/0/06/Table_claudienne_-_ligatures_-_02.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Table_claudienne_-_ligatures_-_02.jpg",
+  "thumburl": null
+ },
+ "File:Table claudienne - ligatures - 03.jpg": {
+  "title": "File:Table claudienne - ligatures - 03.jpg",
+  "width": 5184,
+  "height": 3888,
+  "bytes": 5528706,
+  "mime": "image/jpeg",
+  "sha1": "1997d2f85c229abd308600bb7360328ccc6a85a7",
+  "uploader": "Sukkoria",
+  "author": "Sukkoria",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "2025-06-22 10:46:26",
+  "description": "Détails de la table claudienne",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Table_claudienne_-_ligatures_-_03.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Table_claudienne_-_ligatures_-_03.jpg",
+  "thumburl": null
+ },
+ "File:Table claudienne - ligatures - 04.jpg": {
+  "title": "File:Table claudienne - ligatures - 04.jpg",
+  "width": 5184,
+  "height": 3888,
+  "bytes": 6068582,
+  "mime": "image/jpeg",
+  "sha1": "bf904fe0bab9b00dd36cd37ee24dac2db0efcb1c",
+  "uploader": "Sukkoria",
+  "author": "Sukkoria",
+  "credit": "Own work",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "usage_terms": "Creative Commons Attribution-Share Alike 4.0",
+  "date_original": "2025-06-22 10:46:31",
+  "description": "Détails de la table claudienne",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Table_claudienne_-_ligatures_-_04.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Table_claudienne_-_ligatures_-_04.jpg",
+  "thumburl": null
+ },
+ "File:Tabula Claudiana Lugdunum AD12 n2.jpg": {
+  "title": "File:Tabula Claudiana Lugdunum AD12 n2.jpg",
+  "width": 7878,
+  "height": 5251,
+  "bytes": 29940753,
+  "mime": "image/jpeg",
+  "sha1": "3f87fe63136f63a4d410a1a91cfe7d8da5263b4d",
+  "uploader": "Jastrow",
+  "author": "Marie-Lan Nguyen",
+  "credit": "Own work",
+  "license": "Public domain",
+  "license_url": "",
+  "usage_terms": "Public domain",
+  "date_original": "2019-01-26",
+  "description": "",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Tabula_Claudiana_Lugdunum_AD12_n2.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:Tabula_Claudiana_Lugdunum_AD12_n2.jpg",
+  "thumburl": null
+ },
+ "File:MBA Lyon - Claude 2018 - Table claudienne, haut de la fracture entre les plaques.jpg": {
+  "title": "File:MBA Lyon - Claude 2018 - Table claudienne, haut de la fracture entre les plaques.jpg",
+  "width": 3096,
+  "height": 4128,
+  "bytes": 4564417,
+  "mime": "image/jpeg",
+  "sha1": "ea72379606e1d0f04bf3aa5ba2c3d59133fd0c95",
+  "uploader": "Romainbehar",
+  "author": "Romainbehar",
+  "credit": "Own work",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "usage_terms": "Creative Commons Zero, Public Domain Dedication",
+  "date_original": "2019-01-20 11:21:02",
+  "description": "Table claudienne, haut de la fracture entre les plaques.",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/MBA_Lyon_-_Claude_2018_-_Table_claudienne%2C_haut_de_la_fracture_entre_les_plaques.jpg",
+  "page": "https://commons.wikimedia.org/wiki/File:MBA_Lyon_-_Claude_2018_-_Table_claudienne,_haut_de_la_fracture_entre_les_plaques.jpg",
+  "thumburl": null
+ }
+}
+==================================================
+END SOURCE: datasets/tools/out/commons_meta.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/portonaccio_sarcophagus.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "set": "portonaccio_sarcophagus",
+ "overview": {
+  "file": "overview.jpg",
+  "original_size": [
+   5184,
+   3456
+  ],
+  "exif": {
+   "size": [
+    5184,
+    3456
+   ],
+   "Make": "Canon",
+   "Model": "Canon EOS 600D",
+   "DateTime": "2014:02:28 17:34:01",
+   "DateTimeOriginal": "2014:02:28 17:34:01",
+   "FocalLength": 27.0,
+   "ExposureTime": 0.025,
+   "FNumber": 4.0,
+   "ISOSpeedRatings": 500
+  },
+  "work_scale": 0.7716049382716049,
+  "keypoints": 58506
+ },
+ "params": {
+  "max_side": 4000,
+  "ratio": 0.75,
+  "ransac": "USAC_MAGSAC thr 3 px (work px)"
+ },
+ "closeups": [
+  {
+   "file": "closeup_01.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:34:14",
+    "DateTimeOriginal": "2014:02:28 17:34:14",
+    "FocalLength": 42.0,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 5.0,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 659,
+     "inliers": 91,
+     "rms_px_work": 2.0070629119873047
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 9804,
+     "ratio_matches": 655,
+     "inliers": 165,
+     "rms_px_work": 1.7889175415039062
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 4243,
+     "ratio_matches": 603,
+     "inliers": 256,
+     "rms_px_work": 1.6734731197357178
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1591,
+     "ratio_matches": 389,
+     "inliers": 265,
+     "rms_px_work": 1.4748237133026123
+    }
+   ],
+   "fundamental_inliers": 377,
+   "h_over_f_inliers": 0.703,
+   "h_inlier_ratio": 0.681,
+   "inliers": 265,
+   "ratio_matches": 389,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 1.4748237133026123,
+   "scale_factor": 4.899,
+   "scale_at_corners": [
+    4.894,
+    5.024,
+    4.904,
+    4.775
+   ],
+   "anisotropy": 1.033,
+   "footprint_overview_px": [
+    [
+     -2.2,
+     1108.7
+    ],
+    [
+     1037.2,
+     1109.5
+    ],
+    [
+     1067.5,
+     1815.8
+    ],
+    [
+     11.4,
+     1827.6
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0417,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.812,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.031354152645638,
+     -0.09491115400402997,
+     116.04759069062204
+    ],
+    [
+     -0.004098070809925345,
+     5.017185561511398,
+     -5562.534342811993
+    ],
+    [
+     -1.7197415123942933e-05,
+     2.3981830533239055e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_02.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:34:23",
+    "DateTimeOriginal": "2014:02:28 17:34:23",
+    "FocalLength": 32.0,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 2000
+   },
+   "original_size": [
+    3456,
+    5184
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7717013888888888,
+     "keypoints": 12000,
+     "ratio_matches": 499,
+     "inliers": 25,
+     "rms_px_work": 1.6495667695999146
+    },
+    {
+     "closeup_downscale": 0.3858506944444444,
+     "keypoints": 9673,
+     "ratio_matches": 485,
+     "inliers": 58,
+     "rms_px_work": 1.6182479858398438
+    },
+    {
+     "closeup_downscale": 0.1929253472222222,
+     "keypoints": 4804,
+     "ratio_matches": 391,
+     "inliers": 102,
+     "rms_px_work": 1.794833779335022
+    },
+    {
+     "closeup_downscale": 0.0964626736111111,
+     "keypoints": 1843,
+     "ratio_matches": 219,
+     "inliers": 112,
+     "rms_px_work": 1.6643996238708496
+    }
+   ],
+   "fundamental_inliers": 206,
+   "h_over_f_inliers": 0.544,
+   "h_inlier_ratio": 0.511,
+   "inliers": 112,
+   "ratio_matches": 219,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 1.6643996238708496,
+   "scale_factor": 3.482,
+   "scale_at_corners": [
+    3.41,
+    3.58,
+    3.554,
+    3.385
+   ],
+   "anisotropy": 1.048,
+   "footprint_overview_px": [
+    [
+     29.2,
+     1715.0
+    ],
+    [
+     1021.4,
+     1750.9
+    ],
+    [
+     1075.2,
+     3215.2
+    ],
+    [
+     79.8,
+     3227.5
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0825,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.672,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.3985538866210887,
+     -0.11368631878702239,
+     95.8237194619115
+    ],
+    [
+     -0.1258760038075882,
+     3.47167169303007,
+     -5950.109151615451
+    ],
+    [
+     -3.254775799540645e-05,
+     4.438091371825532e-06,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_03.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:34:34",
+    "DateTimeOriginal": "2014:02:28 17:34:34",
+    "FocalLength": 33.0,
+    "ExposureTime": 0.02,
+    "FNumber": 4.5,
+    "ISOSpeedRatings": 640
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 2027,
+     "inliers": 274,
+     "rms_px_work": 1.8103471994400024
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 11891,
+     "ratio_matches": 2128,
+     "inliers": 452,
+     "rms_px_work": 1.707059383392334
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 6063,
+     "ratio_matches": 2043,
+     "inliers": 772,
+     "rms_px_work": 1.6662794351577759
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 2193,
+     "ratio_matches": 861,
+     "inliers": 547,
+     "rms_px_work": 1.584692120552063
+    }
+   ],
+   "fundamental_inliers": 2013,
+   "h_over_f_inliers": 0.384,
+   "h_inlier_ratio": 0.378,
+   "inliers": 772,
+   "ratio_matches": 2043,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.6662794351577759,
+   "scale_factor": 4.029,
+   "scale_at_corners": [
+    3.936,
+    3.963,
+    4.122,
+    4.094
+   ],
+   "anisotropy": 1.007,
+   "footprint_overview_px": [
+    [
+     2403.6,
+     1097.9
+    ],
+    [
+     3706.4,
+     1090.5
+    ],
+    [
+     3701.8,
+     1947.3
+    ],
+    [
+     2432.8,
+     1958.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0616,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.746,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.799897598231475,
+     -0.12905790695952976,
+     -8991.678449727711
+    ],
+    [
+     0.021247603470200396,
+     3.7533135533402118,
+     -4171.70070620913
+    ],
+    [
+     -3.603408011805146e-06,
+     -2.8847066489557685e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_04.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:34:43",
+    "DateTimeOriginal": "2014:02:28 17:34:43",
+    "FocalLength": 47.0,
+    "ExposureTime": 0.0125,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 2000
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 1099,
+     "inliers": 177,
+     "rms_px_work": 1.8708548545837402
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 1218,
+     "inliers": 463,
+     "rms_px_work": 1.8539073467254639
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 6113,
+     "ratio_matches": 1198,
+     "inliers": 780,
+     "rms_px_work": 1.6186515092849731
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 2320,
+     "ratio_matches": 846,
+     "inliers": 703,
+     "rms_px_work": 1.186549186706543
+    }
+   ],
+   "fundamental_inliers": 1160,
+   "h_over_f_inliers": 0.672,
+   "h_inlier_ratio": 0.651,
+   "inliers": 780,
+   "ratio_matches": 1198,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.6186515092849731,
+   "scale_factor": 5.089,
+   "scale_at_corners": [
+    4.858,
+    4.828,
+    5.324,
+    5.355
+   ],
+   "anisotropy": 1.033,
+   "footprint_overview_px": [
+    [
+     1111.0,
+     237.9
+    ],
+    [
+     2151.7,
+     226.6
+    ],
+    [
+     2140.8,
+     915.7
+    ],
+    [
+     1165.5,
+     923.8
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0387,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.82,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.906667729090981,
+     -0.3901923930695338,
+     -5358.385086765894
+    ],
+    [
+     0.05069375131710348,
+     4.632881244388835,
+     -1158.6822502125076
+    ],
+    [
+     2.9125596425870538e-06,
+     -9.010572314156398e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_05.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:34:56",
+    "DateTimeOriginal": "2014:02:28 17:34:56",
+    "FocalLength": 47.0,
+    "ExposureTime": 0.016666666666666666,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 2500
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 344,
+     "inliers": 39,
+     "rms_px_work": 1.755631685256958
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 337,
+     "inliers": 89,
+     "rms_px_work": 1.9453842639923096
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 5495,
+     "ratio_matches": 273,
+     "inliers": 125,
+     "rms_px_work": 1.7852261066436768
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1828,
+     "ratio_matches": 248,
+     "inliers": 188,
+     "rms_px_work": 1.5467784404754639
+    }
+   ],
+   "fundamental_inliers": 241,
+   "h_over_f_inliers": 0.78,
+   "h_inlier_ratio": 0.758,
+   "inliers": 188,
+   "ratio_matches": 248,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 1.5467784404754639,
+   "scale_factor": 6.22,
+   "scale_at_corners": [
+    6.34,
+    6.571,
+    6.1,
+    5.875
+   ],
+   "anisotropy": 1.059,
+   "footprint_overview_px": [
+    [
+     4144.4,
+     1135.0
+    ],
+    [
+     4952.2,
+     1131.0
+    ],
+    [
+     4949.2,
+     1683.8
+    ],
+    [
+     4099.3,
+     1702.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0259,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.74,
+   "H_overview_to_closeup_original_px": [
+    [
+     6.163060806894596,
+     0.49089114476072154,
+     -26099.646665914704
+    ],
+    [
+     0.031094657163783294,
+     6.306000262904718,
+     -7286.118934247634
+    ],
+    [
+     -2.8194311265482056e-05,
+     8.804668079574778e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_06.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:35:02",
+    "DateTimeOriginal": "2014:02:28 17:35:02",
+    "FocalLength": 55.0,
+    "ExposureTime": 0.0125,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 3200
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12001,
+     "ratio_matches": 273,
+     "inliers": 23,
+     "rms_px_work": 1.6801010370254517
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 266,
+     "inliers": 50,
+     "rms_px_work": 1.7933753728866577
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 5017,
+     "ratio_matches": 236,
+     "inliers": 84,
+     "rms_px_work": 1.5264854431152344
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1759,
+     "ratio_matches": 215,
+     "inliers": 126,
+     "rms_px_work": 1.5336884260177612
+    }
+   ],
+   "fundamental_inliers": 205,
+   "h_over_f_inliers": 0.615,
+   "h_inlier_ratio": 0.586,
+   "inliers": 126,
+   "ratio_matches": 215,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 1.5336884260177612,
+   "scale_factor": 6.891,
+   "scale_at_corners": [
+    6.741,
+    8.063,
+    7.041,
+    5.781
+   ],
+   "anisotropy": 1.136,
+   "footprint_overview_px": [
+    [
+     4115.0,
+     1678.1
+    ],
+    [
+     4868.8,
+     1712.2
+    ],
+    [
+     4859.0,
+     2162.7
+    ],
+    [
+     4022.6,
+     2188.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0213,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.681,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.513179078303925,
+     0.8175512257978936,
+     -19943.654406105186
+    ],
+    [
+     -0.2513832948930262,
+     5.550175807033872,
+     -8279.206726553475
+    ],
+    [
+     -0.00011742831773594065,
+     0.00013628678218989202,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_07.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:35:14",
+    "DateTimeOriginal": "2014:02:28 17:35:14",
+    "FocalLength": 55.0,
+    "ExposureTime": 0.0125,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 2000
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12001,
+     "ratio_matches": 1608,
+     "inliers": 283,
+     "rms_px_work": 1.8207088708877563
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 11712,
+     "ratio_matches": 1861,
+     "inliers": 613,
+     "rms_px_work": 1.75626540184021
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 4768,
+     "ratio_matches": 1806,
+     "inliers": 1012,
+     "rms_px_work": 1.709409475326538
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 1818,
+     "ratio_matches": 890,
+     "inliers": 697,
+     "rms_px_work": 1.3946254253387451
+    }
+   ],
+   "fundamental_inliers": 1779,
+   "h_over_f_inliers": 0.569,
+   "h_inlier_ratio": 0.56,
+   "inliers": 1012,
+   "ratio_matches": 1806,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.709409475326538,
+   "scale_factor": 4.65,
+   "scale_at_corners": [
+    4.507,
+    4.711,
+    4.794,
+    4.589
+   ],
+   "anisotropy": 1.007,
+   "footprint_overview_px": [
+    [
+     1296.6,
+     997.7
+    ],
+    [
+     2414.5,
+     1012.4
+    ],
+    [
+     2405.5,
+     1747.3
+    ],
+    [
+     1300.6,
+     1754.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0463,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.876,
+   "H_overview_to_closeup_original_px": [
+    [
+     4.292144811724018,
+     -0.022869346710239373,
+     -5542.169878173453
+    ],
+    [
+     -0.05677516508875601,
+     4.301728069682602,
+     -4218.017890204278
+    ],
+    [
+     -2.457078609246775e-05,
+     -1.4918048259774149e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_08.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:35:34",
+    "DateTimeOriginal": "2014:02:28 17:35:34",
+    "FocalLength": 55.0,
+    "ExposureTime": 0.02,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 3200
+   },
+   "original_size": [
+    3456,
+    5184
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7717013888888888,
+     "keypoints": 8166,
+     "ratio_matches": 554,
+     "inliers": 91,
+     "rms_px_work": 2.0144245624542236
+    },
+    {
+     "closeup_downscale": 0.3858506944444444,
+     "keypoints": 6994,
+     "ratio_matches": 542,
+     "inliers": 208,
+     "rms_px_work": 1.836077332496643
+    },
+    {
+     "closeup_downscale": 0.1929253472222222,
+     "keypoints": 3926,
+     "ratio_matches": 527,
+     "inliers": 364,
+     "rms_px_work": 1.514814853668213
+    },
+    {
+     "closeup_downscale": 0.0964626736111111,
+     "keypoints": 1500,
+     "ratio_matches": 463,
+     "inliers": 428,
+     "rms_px_work": 1.2503390312194824
+    }
+   ],
+   "fundamental_inliers": 452,
+   "h_over_f_inliers": 0.947,
+   "h_inlier_ratio": 0.924,
+   "inliers": 428,
+   "ratio_matches": 463,
+   "best_closeup_downscale": 0.0965,
+   "rms_px_work": 1.2503390312194824,
+   "scale_factor": 5.37,
+   "scale_at_corners": [
+    5.289,
+    4.865,
+    5.451,
+    5.891
+   ],
+   "anisotropy": 1.072,
+   "footprint_overview_px": [
+    [
+     4424.0,
+     171.6
+    ],
+    [
+     5097.1,
+     109.2
+    ],
+    [
+     5054.7,
+     1099.3
+    ],
+    [
+     4430.4,
+     1107.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0348,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.927,
+   "H_overview_to_closeup_original_px": [
+    [
+     8.134627880307757,
+     -0.05547596005056624,
+     -35978.2077909935
+    ],
+    [
+     0.7157337396366099,
+     7.725261752907863,
+     -4492.089532657325
+    ],
+    [
+     0.00011723463365084072,
+     -0.00011197920726019305,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_09.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:35:43",
+    "DateTimeOriginal": "2014:02:28 17:35:43",
+    "FocalLength": 55.0,
+    "ExposureTime": 0.01,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 3200
+   },
+   "original_size": [
+    3456,
+    5184
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7717013888888888,
+     "keypoints": 7125,
+     "ratio_matches": 76,
+     "inliers": 4,
+     "rms_px_work": 0.0001678466796875
+    },
+    {
+     "closeup_downscale": 0.3858506944444444,
+     "keypoints": 6130,
+     "ratio_matches": 70,
+     "inliers": 5,
+     "rms_px_work": 0.5363890528678894
+    },
+    {
+     "closeup_downscale": 0.1929253472222222,
+     "keypoints": 3794,
+     "ratio_matches": 38,
+     "inliers": 5,
+     "rms_px_work": 0.10031268000602722
+    },
+    {
+     "closeup_downscale": 0.0964626736111111,
+     "keypoints": 1692,
+     "ratio_matches": 22,
+     "inliers": 5,
+     "rms_px_work": 0.08780492842197418
+    }
+   ],
+   "inliers": 5,
+   "registers": false,
+   "verdict": "no homography found"
+  },
+  {
+   "file": "closeup_10.jpg",
+   "exif": {
+    "size": [
+     5184,
+     3456
+    ],
+    "Make": "Canon",
+    "Model": "Canon EOS 600D",
+    "DateTime": "2014:02:28 17:35:51",
+    "DateTimeOriginal": "2014:02:28 17:35:51",
+    "FocalLength": 55.0,
+    "ExposureTime": 0.0125,
+    "FNumber": 5.6,
+    "ISOSpeedRatings": 2000
+   },
+   "original_size": [
+    5184,
+    3456
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7716049382716049,
+     "keypoints": 12000,
+     "ratio_matches": 184,
+     "inliers": 9,
+     "rms_px_work": 0.8999242186546326
+    },
+    {
+     "closeup_downscale": 0.38580246913580246,
+     "keypoints": 12000,
+     "ratio_matches": 193,
+     "inliers": 24,
+     "rms_px_work": 1.546370029449463
+    },
+    {
+     "closeup_downscale": 0.19290123456790123,
+     "keypoints": 5600,
+     "ratio_matches": 175,
+     "inliers": 44,
+     "rms_px_work": 1.6893771886825562
+    },
+    {
+     "closeup_downscale": 0.09645061728395062,
+     "keypoints": 2165,
+     "ratio_matches": 81,
+     "inliers": 30,
+     "rms_px_work": 1.7288166284561157
+    }
+   ],
+   "fundamental_inliers": 142,
+   "h_over_f_inliers": 0.31,
+   "h_inlier_ratio": 0.251,
+   "inliers": 44,
+   "ratio_matches": 175,
+   "best_closeup_downscale": 0.1929,
+   "rms_px_work": 1.6893771886825562,
+   "scale_factor": 3.859,
+   "scale_at_corners": [
+    2.76,
+    4.956,
+    5.074,
+    2.857
+   ],
+   "anisotropy": 1.29,
+   "footprint_overview_px": [
+    [
+     2728.1,
+     -3.4
+    ],
+    [
+     4296.8,
+     364.9
+    ],
+    [
+     4222.0,
+     1023.5
+    ],
+    [
+     2654.2,
+     970.8
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0723,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.582,
+   "H_overview_to_closeup_original_px": [
+    [
+     1.4296756702357087,
+     0.10853520186676607,
+     -3899.967218029223
+    ],
+    [
+     -0.52020052777485,
+     2.2155848813172456,
+     1426.7539053604557
+    ],
+    [
+     -0.00012813213880853927,
+     -2.4957650766922583e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  }
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/out/portonaccio_sarcophagus.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/urls.tsv
+LANGUAGE: TSV
+BEGIN SOURCE
+==================================================
+alexander_mosaic_sailko	overview.jpg	5042592	https://upload.wikimedia.org/wikipedia/commons/d/d4/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_01.JPG
+alexander_mosaic_sailko	closeup_01.jpg	5100776	https://upload.wikimedia.org/wikipedia/commons/a/a2/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_02.JPG
+alexander_mosaic_sailko	closeup_02.jpg	5889219	https://upload.wikimedia.org/wikipedia/commons/0/0b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_03.JPG
+alexander_mosaic_sailko	closeup_03.jpg	6709345	https://upload.wikimedia.org/wikipedia/commons/7/71/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_04.JPG
+alexander_mosaic_sailko	closeup_04.jpg	6733737	https://upload.wikimedia.org/wikipedia/commons/6/69/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_05.JPG
+alexander_mosaic_sailko	closeup_05.jpg	6809622	https://upload.wikimedia.org/wikipedia/commons/9/9b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_06.JPG
+alexander_mosaic_sailko	closeup_06.jpg	6759365	https://upload.wikimedia.org/wikipedia/commons/c/cb/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_07.JPG
+alexander_mosaic_sailko	closeup_07.jpg	6850116	https://upload.wikimedia.org/wikipedia/commons/0/0c/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_08.JPG
+alexander_mosaic_sailko	closeup_08.jpg	5912111	https://upload.wikimedia.org/wikipedia/commons/4/4e/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_09.JPG
+alexander_mosaic_sailko	closeup_09.jpg	7225477	https://upload.wikimedia.org/wikipedia/commons/6/6b/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_10.JPG
+alexander_mosaic_sailko	closeup_10.jpg	7065985	https://upload.wikimedia.org/wikipedia/commons/5/59/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_11.JPG
+alexander_mosaic_sailko	closeup_11.jpg	5255071	https://upload.wikimedia.org/wikipedia/commons/e/e0/Battaglia_di_isso%2C_prob._copia_di_opera_del_IV_sec_ac_di_philoxenos_d%27eretria%2C_125-120_ac_ca._da_casa_del_fauno_a_pompei%2C_10020%2C_12.JPG
+portonaccio_sarcophagus	overview.jpg	8610627	https://upload.wikimedia.org/wikipedia/commons/2/20/Sarc%C3%B3fago_de_Portonaccio._01.JPG
+portonaccio_sarcophagus	closeup_01.jpg	6819498	https://upload.wikimedia.org/wikipedia/commons/b/ba/Sarc%C3%B3fago_de_Portonaccio._02.JPG
+portonaccio_sarcophagus	closeup_02.jpg	7767439	https://upload.wikimedia.org/wikipedia/commons/2/2a/Sarc%C3%B3fago_de_Portonaccio._03.JPG
+portonaccio_sarcophagus	closeup_03.jpg	7709641	https://upload.wikimedia.org/wikipedia/commons/0/04/Sarc%C3%B3fago_de_Portonaccio._04.JPG
+portonaccio_sarcophagus	closeup_04.jpg	8374115	https://upload.wikimedia.org/wikipedia/commons/d/dd/Sarc%C3%B3fago_de_Portonaccio._05.JPG
+portonaccio_sarcophagus	closeup_05.jpg	7236140	https://upload.wikimedia.org/wikipedia/commons/0/08/Sarc%C3%B3fago_de_Portonaccio._06.JPG
+portonaccio_sarcophagus	closeup_06.jpg	5398902	https://upload.wikimedia.org/wikipedia/commons/3/32/Sarc%C3%B3fago_de_Portonaccio._07.jpg
+portonaccio_sarcophagus	closeup_07.jpg	8186944	https://upload.wikimedia.org/wikipedia/commons/2/23/Sarc%C3%B3fago_de_Portonaccio._08.JPG
+portonaccio_sarcophagus	closeup_08.jpg	6437344	https://upload.wikimedia.org/wikipedia/commons/c/c8/Sarc%C3%B3fago_de_Portonaccio._09.JPG
+portonaccio_sarcophagus	closeup_09.jpg	6404319	https://upload.wikimedia.org/wikipedia/commons/5/57/Sarc%C3%B3fago_de_Portonaccio._10.JPG
+portonaccio_sarcophagus	closeup_10.jpg	8077922	https://upload.wikimedia.org/wikipedia/commons/9/96/Sarc%C3%B3fago_de_Portonaccio._11.JPG
+claudian_table	overview.jpg	8326840	https://upload.wikimedia.org/wikipedia/commons/f/f3/Lyon_-_Lugdunum_Mus%C3%A9e_et_th%C3%A9%C3%A2tres_romains_6746.jpg
+claudian_table	overview_alt.jpg	23833229	https://upload.wikimedia.org/wikipedia/commons/a/a7/Tabula_Claudiana_Lugdunum_AD12_n1.jpg
+claudian_table	closeup_01.jpg	5752695	https://upload.wikimedia.org/wikipedia/commons/4/45/Table_claudienne_-_ligatures_-_01.jpg
+claudian_table	closeup_02.jpg	6507954	https://upload.wikimedia.org/wikipedia/commons/0/06/Table_claudienne_-_ligatures_-_02.jpg
+claudian_table	closeup_03.jpg	5528706	https://upload.wikimedia.org/wikipedia/commons/f/f5/Table_claudienne_-_ligatures_-_03.jpg
+claudian_table	closeup_04.jpg	6068582	https://upload.wikimedia.org/wikipedia/commons/e/e4/Table_claudienne_-_ligatures_-_04.jpg
+claudian_table	closeup_05.jpg	29940753	https://upload.wikimedia.org/wikipedia/commons/a/a4/Tabula_Claudiana_Lugdunum_AD12_n2.jpg
+claudian_table	closeup_06.jpg	4564417	https://upload.wikimedia.org/wikipedia/commons/6/6b/MBA_Lyon_-_Claude_2018_-_Table_claudienne%2C_haut_de_la_fracture_entre_les_plaques.jpg
+vatican_map_sicilia	overview.jpg	5496715	https://upload.wikimedia.org/wikipedia/commons/c/c4/Sicilia_-_Galleria_delle_Carte_Geografiche_-FG.jpg
+vatican_map_sicilia	closeup_01.jpg	5830752	https://upload.wikimedia.org/wikipedia/commons/1/14/Sicilia._Galleria_delle_carte_geografiche._Musei_Vaticani_-FG7.jpg
+vatican_map_sicilia	closeup_02.jpg	3272140	https://upload.wikimedia.org/wikipedia/commons/1/14/Veduta_di_Messina._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg
+vatican_map_sicilia	closeup_03.jpg	5148071	https://upload.wikimedia.org/wikipedia/commons/a/ab/Veduta_di_Siracusa._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg
+vatican_map_sicilia	closeup_04.jpg	4954732	https://upload.wikimedia.org/wikipedia/commons/7/73/Veduta_di_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg
+vatican_map_sicilia	closeup_05.jpg	7647596	https://upload.wikimedia.org/wikipedia/commons/e/eb/Vedute_di_Messina_Siracusa_e_Palermo._Sicilia._Galleria_delle_carte_geografiche_-FG.jpg
+vatican_map_sicilia	closeup_06.jpg	5992987	https://upload.wikimedia.org/wikipedia/commons/3/39/Sicilia._Galleria_delle_carte_geografiche%2C_Musei_Vaticani_-FG4.jpg
+vatican_map_sicilia	closeup_07.jpg	6437291	https://upload.wikimedia.org/wikipedia/commons/7/78/Sicilia._Galleria_delle_carte_geografiche%2C_Musei_Vaticani_-FG5.jpg
+
+==================================================
+END SOURCE: datasets/tools/out/urls.tsv
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/out/vatican_map_sicilia.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "set": "vatican_map_sicilia",
+ "overview": {
+  "file": "overview.jpg",
+  "original_size": [
+   5470,
+   4446
+  ],
+  "exif": {
+   "size": [
+    5470,
+    4446
+   ],
+   "Make": "Canon",
+   "Model": "Canon EOS R",
+   "DateTime": "2023:01:11 20:46:33",
+   "Software": "Adobe Photoshop 21.0 (Windows)",
+   "DateTimeOriginal": "2022:12:10 14:50:57",
+   "FocalLength": 24.0,
+   "ExposureTime": 0.125,
+   "FNumber": 4.0,
+   "ISOSpeedRatings": 100
+  },
+  "work_scale": 0.7312614259597806,
+  "keypoints": 50001
+ },
+ "params": {
+  "max_side": 4000,
+  "ratio": 0.75,
+  "ransac": "USAC_MAGSAC thr 3 px (work px)"
+ },
+ "closeups": [
+  {
+   "file": "closeup_01.jpg",
+   "exif": {
+    "size": [
+     6000,
+     4000
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 20:45:23",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 15:57:51",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 2.5,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    6000,
+    4000
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.6666666666666666,
+     "keypoints": 12000,
+     "ratio_matches": 196,
+     "inliers": 55,
+     "rms_px_work": 1.855329155921936
+    },
+    {
+     "closeup_downscale": 0.3333333333333333,
+     "keypoints": 12000,
+     "ratio_matches": 229,
+     "inliers": 136,
+     "rms_px_work": 1.5603857040405273
+    },
+    {
+     "closeup_downscale": 0.16666666666666666,
+     "keypoints": 8116,
+     "ratio_matches": 394,
+     "inliers": 344,
+     "rms_px_work": 1.206685185432434
+    },
+    {
+     "closeup_downscale": 0.08333333333333333,
+     "keypoints": 1935,
+     "ratio_matches": 337,
+     "inliers": 330,
+     "rms_px_work": 0.6441938877105713
+    }
+   ],
+   "fundamental_inliers": 358,
+   "h_over_f_inliers": 0.961,
+   "h_inlier_ratio": 0.873,
+   "inliers": 344,
+   "ratio_matches": 394,
+   "best_closeup_downscale": 0.1667,
+   "rms_px_work": 1.206685185432434,
+   "scale_factor": 5.457,
+   "scale_at_corners": [
+    5.459,
+    5.688,
+    5.455,
+    5.229
+   ],
+   "anisotropy": 1.021,
+   "footprint_overview_px": [
+    [
+     1234.1,
+     3315.6
+    ],
+    [
+     2306.9,
+     3342.6
+    ],
+    [
+     2307.9,
+     4073.4
+    ],
+    [
+     1204.0,
+     4066.5
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0332,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.925,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.990160787565297,
+     0.2398043850722508,
+     -8187.413191019074
+    ],
+    [
+     -0.151684153317592,
+     6.034388912857454,
+     -19820.678774028976
+    ],
+    [
+     -2.881649242967228e-05,
+     4.146507011450512e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_02.jpg",
+   "exif": {
+    "size": [
+     3550,
+     3550
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 20:52:57",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 15:58:00",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    3550,
+    3550
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 58,
+     "inliers": 5,
+     "rms_px_work": 5.459150270326063e-05
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12000,
+     "ratio_matches": 108,
+     "inliers": 26,
+     "rms_px_work": 1.6728994846343994
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 6699,
+     "ratio_matches": 123,
+     "inliers": 88,
+     "rms_px_work": 1.6413888931274414
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 1629,
+     "ratio_matches": 111,
+     "inliers": 100,
+     "rms_px_work": 0.8396007418632507
+    }
+   ],
+   "fundamental_inliers": 103,
+   "h_over_f_inliers": 0.971,
+   "h_inlier_ratio": 0.901,
+   "inliers": 100,
+   "ratio_matches": 111,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 0.8396007418632507,
+   "scale_factor": 5.933,
+   "scale_at_corners": [
+    6.004,
+    5.87,
+    5.863,
+    5.997
+   ],
+   "anisotropy": 1.03,
+   "footprint_overview_px": [
+    [
+     1960.6,
+     3288.7
+    ],
+    [
+     2553.2,
+     3301.5
+    ],
+    [
+     2549.5,
+     3909.9
+    ],
+    [
+     1956.5,
+     3887.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0147,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.924,
+   "H_overview_to_closeup_original_px": [
+    [
+     6.435992025497352,
+     0.04387625849037224,
+     -12762.63531934819
+    ],
+    [
+     -0.1356388520877875,
+     6.273741399926865,
+     -20366.29712783038
+    ],
+    [
+     2.71296949059678e-05,
+     1.582884987393982e-06,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_03.jpg",
+   "exif": {
+    "size": [
+     5098,
+     4000
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 20:56:13",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 15:58:08",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    5098,
+    4000
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.7846214201647705,
+     "keypoints": 12000,
+     "ratio_matches": 142,
+     "inliers": 26,
+     "rms_px_work": 1.798122525215149
+    },
+    {
+     "closeup_downscale": 0.39231071008238527,
+     "keypoints": 12000,
+     "ratio_matches": 241,
+     "inliers": 149,
+     "rms_px_work": 1.7114893198013306
+    },
+    {
+     "closeup_downscale": 0.19615535504119264,
+     "keypoints": 6000,
+     "ratio_matches": 244,
+     "inliers": 209,
+     "rms_px_work": 1.2431881427764893
+    },
+    {
+     "closeup_downscale": 0.09807767752059632,
+     "keypoints": 1675,
+     "ratio_matches": 222,
+     "inliers": 216,
+     "rms_px_work": 0.6560879945755005
+    }
+   ],
+   "fundamental_inliers": 219,
+   "h_over_f_inliers": 0.986,
+   "h_inlier_ratio": 0.973,
+   "inliers": 216,
+   "ratio_matches": 222,
+   "best_closeup_downscale": 0.0981,
+   "rms_px_work": 0.6560879945755005,
+   "scale_factor": 5.631,
+   "scale_at_corners": [
+    5.513,
+    5.624,
+    5.75,
+    5.637
+   ],
+   "anisotropy": 1.018,
+   "footprint_overview_px": [
+    [
+     2405.3,
+     3202.6
+    ],
+    [
+     3309.8,
+     3210.3
+    ],
+    [
+     3304.3,
+     3922.1
+    ],
+    [
+     2413.1,
+     3923.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0265,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.925,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.056591577641345,
+     -0.05457764773183768,
+     -11988.029238488649
+    ],
+    [
+     -0.04247282723739162,
+     4.967469170359436,
+     -15806.542583976563
+    ],
+    [
+     -1.318806428387614e-05,
+     -1.8479276542710213e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_04.jpg",
+   "exif": {
+    "size": [
+     2666,
+     4000
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 21:01:33",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 15:58:16",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 3.2,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    2666,
+    4000
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 1.0,
+     "keypoints": 12000,
+     "ratio_matches": 107,
+     "inliers": 24,
+     "rms_px_work": 1.899338960647583
+    },
+    {
+     "closeup_downscale": 0.5,
+     "keypoints": 12001,
+     "ratio_matches": 192,
+     "inliers": 101,
+     "rms_px_work": 1.715796947479248
+    },
+    {
+     "closeup_downscale": 0.25,
+     "keypoints": 9280,
+     "ratio_matches": 241,
+     "inliers": 209,
+     "rms_px_work": 1.3605971336364746
+    },
+    {
+     "closeup_downscale": 0.125,
+     "keypoints": 2318,
+     "ratio_matches": 222,
+     "inliers": 218,
+     "rms_px_work": 0.7195806503295898
+    }
+   ],
+   "fundamental_inliers": 219,
+   "h_over_f_inliers": 0.995,
+   "h_inlier_ratio": 0.982,
+   "inliers": 218,
+   "ratio_matches": 222,
+   "best_closeup_downscale": 0.125,
+   "rms_px_work": 0.7195806503295898,
+   "scale_factor": 5.533,
+   "scale_at_corners": [
+    5.476,
+    5.496,
+    5.59,
+    5.57
+   ],
+   "anisotropy": 1.015,
+   "footprint_overview_px": [
+    [
+     3255.0,
+     3178.4
+    ],
+    [
+     3736.5,
+     3183.8
+    ],
+    [
+     3733.1,
+     3910.4
+    ],
+    [
+     3257.0,
+     3906.9
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0143,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.872,
+   "H_overview_to_closeup_original_px": [
+    [
+     5.1874335881459865,
+     -0.014399905255957145,
+     -16839.1871111648
+    ],
+    [
+     -0.056396984653997194,
+     5.098845379538146,
+     -16022.838116972485
+    ],
+    [
+     -4.6025065301555484e-06,
+     -1.4442446740301986e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_05.jpg",
+   "exif": {
+    "size": [
+     6000,
+     4000
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 21:05:41",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 15:58:26",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 4.0,
+    "ISOSpeedRatings": 800
+   },
+   "original_size": [
+    6000,
+    4000
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.6666666666666666,
+     "keypoints": 12000,
+     "ratio_matches": 343,
+     "inliers": 205,
+     "rms_px_work": 1.5962735414505005
+    },
+    {
+     "closeup_downscale": 0.3333333333333333,
+     "keypoints": 12001,
+     "ratio_matches": 680,
+     "inliers": 593,
+     "rms_px_work": 1.2083723545074463
+    },
+    {
+     "closeup_downscale": 0.16666666666666666,
+     "keypoints": 8613,
+     "ratio_matches": 1229,
+     "inliers": 1185,
+     "rms_px_work": 0.7310885787010193
+    },
+    {
+     "closeup_downscale": 0.08333333333333333,
+     "keypoints": 2493,
+     "ratio_matches": 749,
+     "inliers": 741,
+     "rms_px_work": 0.397784024477005
+    }
+   ],
+   "fundamental_inliers": 1193,
+   "h_over_f_inliers": 0.993,
+   "h_inlier_ratio": 0.964,
+   "inliers": 1185,
+   "ratio_matches": 1229,
+   "best_closeup_downscale": 0.1667,
+   "rms_px_work": 0.7310885787010193,
+   "scale_factor": 3.052,
+   "scale_at_corners": [
+    3.11,
+    2.998,
+    2.994,
+    3.106
+   ],
+   "anisotropy": 1.016,
+   "footprint_overview_px": [
+    [
+     1905.7,
+     2888.4
+    ],
+    [
+     3856.4,
+     2877.4
+    ],
+    [
+     3859.9,
+     4214.5
+    ],
+    [
+     1907.4,
+     4193.1
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.106,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.793,
+   "H_overview_to_closeup_original_px": [
+    [
+     3.2371145213404984,
+     -0.004151483455734334,
+     -6157.041248322925
+    ],
+    [
+     0.01792259768240748,
+     3.1510589675503633,
+     -9135.818444547282
+    ],
+    [
+     1.310521191594554e-05,
+     6.617884081321476e-07,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_06.jpg",
+   "exif": {
+    "size": [
+     3102,
+     4654
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 21:09:53",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 16:00:20",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    3102,
+    4654
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.8594455190199871,
+     "keypoints": 12000,
+     "ratio_matches": 413,
+     "inliers": 210,
+     "rms_px_work": 1.7973884344100952
+    },
+    {
+     "closeup_downscale": 0.42972275950999356,
+     "keypoints": 12000,
+     "ratio_matches": 581,
+     "inliers": 417,
+     "rms_px_work": 1.337937355041504
+    },
+    {
+     "closeup_downscale": 0.21486137975499678,
+     "keypoints": 9375,
+     "ratio_matches": 945,
+     "inliers": 897,
+     "rms_px_work": 0.9347485303878784
+    },
+    {
+     "closeup_downscale": 0.10743068987749839,
+     "keypoints": 2598,
+     "ratio_matches": 762,
+     "inliers": 750,
+     "rms_px_work": 0.5044376254081726
+    }
+   ],
+   "fundamental_inliers": 909,
+   "h_over_f_inliers": 0.987,
+   "h_inlier_ratio": 0.949,
+   "inliers": 897,
+   "ratio_matches": 945,
+   "best_closeup_downscale": 0.2149,
+   "rms_px_work": 0.9347485303878784,
+   "scale_factor": 2.668,
+   "scale_at_corners": [
+    2.659,
+    2.584,
+    2.676,
+    2.752
+   ],
+   "anisotropy": 1.012,
+   "footprint_overview_px": [
+    [
+     3576.9,
+     2414.1
+    ],
+    [
+     4748.7,
+     2395.9
+    ],
+    [
+     4752.1,
+     4164.3
+    ],
+    [
+     3606.7,
+     4149.3
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.0835,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.839,
+   "H_overview_to_closeup_original_px": [
+    [
+     2.7695981897406114,
+     -0.04766067979339324,
+     -9791.38224401059
+    ],
+    [
+     0.04164981735251587,
+     2.6906171450196514,
+     -6644.272152259813
+    ],
+    [
+     1.6713554543586748e-05,
+     -1.3690288930587363e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  },
+  {
+   "file": "closeup_07.jpg",
+   "exif": {
+    "size": [
+     4670,
+     3628
+    ],
+    "Make": "SONY",
+    "Model": "ILCE-7",
+    "DateTime": "2026:02:19 21:16:03",
+    "Software": "Adobe Photoshop 21.0 (Windows)",
+    "DateTimeOriginal": "2022:12:10 16:00:32",
+    "FocalLength": 50.0,
+    "FocalLengthIn35mmFilm": 50,
+    "ExposureTime": 0.0125,
+    "FNumber": 2.8,
+    "ISOSpeedRatings": 1600
+   },
+   "original_size": [
+    4670,
+    3628
+   ],
+   "trials": [
+    {
+     "closeup_downscale": 0.8565310492505354,
+     "keypoints": 12000,
+     "ratio_matches": 236,
+     "inliers": 71,
+     "rms_px_work": 1.8918836116790771
+    },
+    {
+     "closeup_downscale": 0.4282655246252677,
+     "keypoints": 12000,
+     "ratio_matches": 442,
+     "inliers": 318,
+     "rms_px_work": 1.602022409439087
+    },
+    {
+     "closeup_downscale": 0.21413276231263384,
+     "keypoints": 5557,
+     "ratio_matches": 517,
+     "inliers": 491,
+     "rms_px_work": 1.038742184638977
+    },
+    {
+     "closeup_downscale": 0.10706638115631692,
+     "keypoints": 1591,
+     "ratio_matches": 447,
+     "inliers": 444,
+     "rms_px_work": 0.5379259586334229
+    }
+   ],
+   "fundamental_inliers": 498,
+   "h_over_f_inliers": 0.986,
+   "h_inlier_ratio": 0.95,
+   "inliers": 491,
+   "ratio_matches": 517,
+   "best_closeup_downscale": 0.2141,
+   "rms_px_work": 1.038742184638977,
+   "scale_factor": 2.289,
+   "scale_at_corners": [
+    2.389,
+    2.314,
+    2.19,
+    2.265
+   ],
+   "anisotropy": 1.054,
+   "footprint_overview_px": [
+    [
+     2708.3,
+     1154.3
+    ],
+    [
+     4662.9,
+     1136.3
+    ],
+    [
+     4673.0,
+     2779.9
+    ],
+    [
+     2647.1,
+     2762.4
+    ]
+   ],
+   "footprint_fraction_of_overview": 0.1331,
+   "footprint_convex": true,
+   "ncc_vs_overview": 0.89,
+   "H_overview_to_closeup_original_px": [
+    [
+     2.590090410194138,
+     0.09866263683996623,
+     -7128.670736138029
+    ],
+    [
+     0.022899515086556792,
+     2.4809957744182753,
+     -2925.8998540959005
+    ],
+    [
+     1.1990759443560163e-05,
+     2.4456306455549638e-05,
+     1.0
+    ]
+   ],
+   "registers": true
+  }
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/out/vatican_map_sicilia.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/sanity.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""Sanity-check close-ups against an overview (data QA only, not product code).
+
+  sanity.py <set_dir> <out_json> [<footprints.jpg>]
+
+For every closeup_*.{jpg,png,...} in <set_dir>, one pair at a time:
+  * SIFT (images capped at 4000 px on the long side) + Lowe ratio test + findHomography(USAC_MAGSAC)
+  * the close-up is tried at several extra downscale factors (1, 1/2, 1/4, 1/8) and the best kept
+  * scale factor = close-up ORIGINAL pixels per overview ORIGINAL pixel
+                 = sqrt(|det J|), J = 2x2 Jacobian of the overview->close-up mapping at the
+                   overview point that lands on the close-up centre
+  * footprint of the close-up in overview pixels, reprojection RMS, a plausibility flag
+  * NCC between the overview patch and the close-up warped to overview resolution
+    (close to 1.0 together with scale <= ~1 would indicate a crop of the same file)
+  * EXIF camera / time / focal length of both files (evidence of separate exposures)
+  * fundamental-matrix inliers on the same matches: H inliers / F inliers well below 1 indicates parallax
+    (non-planar subject or large viewpoint change), i.e. a single homography cannot explain the pair
+"""
+import glob
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+from PIL import Image, ExifTags
+
+MAX_SIDE = 4000
+RATIO = 0.75
+cv2.setNumThreads(4)
+Image.MAX_IMAGE_PIXELS = 120_000_000
+
+
+def exif_summary(path):
+    out = {}
+    try:
+        with Image.open(path) as im:
+            out["size"] = list(im.size)
+            ex = im.getexif()
+            base = {ExifTags.TAGS.get(k, k): v for k, v in ex.items()}
+            sub = {ExifTags.TAGS.get(k, k): v for k, v in ex.get_ifd(0x8769).items()}
+        for k in ("Make", "Model", "DateTime", "Software"):
+            if k in base:
+                out[k] = str(base[k]).strip("\x00 ")
+        for k in ("DateTimeOriginal", "FocalLength", "FocalLengthIn35mmFilm", "ExposureTime", "FNumber",
+                  "ISOSpeedRatings", "SubSecTimeOriginal"):
+            if k in sub:
+                v = sub[k]
+                out[k] = float(v) if not isinstance(v, (str, int)) else v
+    except Exception as e:  # untrusted input: never fatal
+        out["exif_error"] = repr(e)
+    return out
+
+
+def load_gray(path):
+    """Returns (gray uint8 image capped at MAX_SIDE, original (w, h), work/original scale)."""
+    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    if img is None:
+        raise RuntimeError("cannot read " + path)
+    h, w = img.shape[:2]
+    s = min(1.0, MAX_SIDE / float(max(h, w)))
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    del img
+    if s < 1.0:
+        g = cv2.resize(g, (int(round(w * s)), int(round(h * s))), interpolation=cv2.INTER_AREA)
+    return g, (w, h), g.shape[1] / float(w)
+
+
+def sift_features(gray, nfeatures):
+    sift = cv2.SIFT_create(nfeatures=nfeatures, contrastThreshold=0.03)
+    kp, des = sift.detectAndCompute(gray, None)
+    pts = np.float32([k.pt for k in kp]) if kp else np.zeros((0, 2), np.float32)
+    return pts, des
+
+
+def match(des_q, des_t, flann):
+    if des_q is None or des_t is None or len(des_q) < 8 or len(des_t) < 8:
+        return np.zeros((0, 2), int)
+    knn = flann.knnMatch(des_q, des_t, k=2)
+    good = [(m.queryIdx, m.trainIdx) for m, n in (p for p in knn if len(p) == 2) if m.distance < RATIO * n.distance]
+    return np.array(good, int).reshape(-1, 2)
+
+
+def jac_scale(H, x, y):
+    """sqrt(|det J|) of the projective map H at (x, y)."""
+    eps = 0.5
+    p = np.float64([[x - eps, y], [x + eps, y], [x, y - eps], [x, y + eps]]).reshape(-1, 1, 2)
+    q = cv2.perspectiveTransform(p, H).reshape(-1, 2)
+    J = np.column_stack([(q[1] - q[0]) / (2 * eps), (q[3] - q[2]) / (2 * eps)])
+    return float(np.sqrt(abs(np.linalg.det(J)))), J
+
+
+def check_pair(ov_gray, ov_size, ov_s, ov_pts, ov_des, flann_ov, path):
+    res = {"file": os.path.basename(path), "exif": exif_summary(path)}
+    cg, (cw, ch), cs = load_gray(path)
+    res["original_size"] = [cw, ch]
+    best = None
+    for f in (1.0, 0.5, 0.25, 0.125):
+        g = cg if f == 1.0 else cv2.resize(cg, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        if min(g.shape[:2]) < 160:
+            break
+        pts, des = sift_features(g, 12000)
+        m = match(des, ov_des, flann_ov)  # query = close-up, train = overview
+        n_inl, H, rms = 0, None, None
+        if len(m) >= 8:
+            src = ov_pts[m[:, 1]].reshape(-1, 1, 2)
+            dst = pts[m[:, 0]].reshape(-1, 1, 2)
+            H, mask = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 3.0, maxIters=20000, confidence=0.999)
+            if H is not None and mask is not None:
+                inl = mask.ravel().astype(bool)
+                n_inl = int(inl.sum())
+                if n_inl:
+                    pr = cv2.perspectiveTransform(src[inl], H).reshape(-1, 2)
+                    rms = float(np.sqrt(np.mean(np.sum((pr - dst[inl].reshape(-1, 2)) ** 2, axis=1))))
+        trial = {"closeup_downscale": cs * f, "keypoints": int(len(pts)), "ratio_matches": int(len(m)),
+                 "inliers": n_inl, "rms_px_work": rms}
+        res.setdefault("trials", []).append(trial)
+        if H is not None and (best is None or n_inl > best[0]):
+            best = (n_inl, H.copy(), cs * f, trial, g.shape)
+            best_pairs = (src.copy(), dst.copy())
+        del g, pts, des
+    del cg
+    if best is None or best[0] < 8:
+        res.update({"inliers": best[0] if best else 0, "registers": False, "verdict": "no homography found"})
+        return res
+    n_inl, H, cfac, trial, gshape = best
+    # Planarity indicator: matches consistent with SOME rigid 2-view geometry (fundamental matrix) versus
+    # matches consistent with ONE plane (homography). ~1.0 = planar subject / pure zoom; clearly < 1 = parallax.
+    f_inl = None
+    try:
+        Fm, fmask = cv2.findFundamentalMat(best_pairs[0], best_pairs[1], cv2.USAC_MAGSAC, 3.0, 0.999, 20000)
+        if fmask is not None:
+            f_inl = int(fmask.sum())
+    except cv2.error:
+        pass
+    res["fundamental_inliers"] = f_inl
+    res["h_over_f_inliers"] = None if not f_inl else round(n_inl / float(f_inl), 3)
+    res["h_inlier_ratio"] = round(n_inl / float(max(trial["ratio_matches"], 1)), 3)
+    # work coords -> original coords:  H_orig = diag(1/cfac) * H * diag(ov_s)
+    So = np.diag([ov_s, ov_s, 1.0])
+    Sc_inv = np.diag([1.0 / cfac, 1.0 / cfac, 1.0])
+    Ho = Sc_inv @ H @ So            # overview original px -> close-up original px
+    Hinv = np.linalg.inv(Ho)
+    corners = np.float64([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2)
+    foot = cv2.perspectiveTransform(corners, Hinv).reshape(-1, 2)
+    centre = cv2.perspectiveTransform(np.float64([[[cw / 2.0, ch / 2.0]]]), Hinv).reshape(2)
+    scale, J = jac_scale(Ho, centre[0], centre[1])
+    corner_scales = [jac_scale(Ho, x, y)[0] for x, y in foot]
+    convex = bool(cv2.isContourConvex(foot.astype(np.float32).reshape(-1, 1, 2)))
+    area = float(cv2.contourArea(foot.astype(np.float32)))
+    ow, oh = ov_size
+    sv = np.linalg.svd(J, compute_uv=False)
+    # NCC at overview resolution inside the footprint (crop detector)
+    ncc = None
+    try:
+        x0, y0 = np.floor(foot.min(0)).astype(int)
+        x1, y1 = np.ceil(foot.max(0)).astype(int)
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, ow), min(y1, oh)
+        if x1 - x0 > 32 and y1 - y0 > 32:
+            wx0, wy0, wx1, wy1 = [int(round(v * ov_s)) for v in (x0, y0, x1, y1)]
+            patch = ov_gray[wy0:wy1, wx0:wx1]
+            T = np.float64([[1, 0, -wx0], [0, 1, -wy0], [0, 0, 1]])
+            cgray = cv2.imread(path, cv2.IMREAD_REDUCED_GRAYSCALE_2 if max(cw, ch) > 3000 else cv2.IMREAD_GRAYSCALE)
+            rs = cgray.shape[1] / float(cw)
+            # close-up(reduced) -> overview(work) patch
+            M = T @ So @ Hinv @ np.diag([1.0 / rs, 1.0 / rs, 1.0])
+            warped = cv2.warpPerspective(cgray, M, (patch.shape[1], patch.shape[0]), flags=cv2.INTER_AREA)
+            valid = cv2.warpPerspective(np.full(cgray.shape, 255, np.uint8), M, (patch.shape[1], patch.shape[0])) > 250
+            del cgray
+            if valid.sum() > 1000:
+                a = patch[valid].astype(np.float64)
+                b = warped[valid].astype(np.float64)
+                a -= a.mean(); b -= b.mean()
+                ncc = float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-9))
+    except Exception as e:
+        res["ncc_error"] = repr(e)
+    plausible = convex and 0.2 < sv[1] / sv[0] and max(corner_scales) / max(min(corner_scales), 1e-9) < 3.0 \
+        and area > 0 and scale < 40
+    res.update({
+        "inliers": n_inl, "ratio_matches": trial["ratio_matches"], "best_closeup_downscale": round(cfac, 4),
+        "rms_px_work": trial["rms_px_work"],
+        "scale_factor": round(scale, 3),
+        "scale_at_corners": [round(c, 3) for c in corner_scales],
+        "anisotropy": round(float(sv[0] / sv[1]), 3),
+        "footprint_overview_px": [[round(float(x), 1), round(float(y), 1)] for x, y in foot],
+        "footprint_fraction_of_overview": round(area / float(ow * oh), 4),
+        "footprint_convex": convex,
+        "ncc_vs_overview": None if ncc is None else round(ncc, 3),
+        "H_overview_to_closeup_original_px": [[float(v) for v in row] for row in (Ho / Ho[2, 2])],
+        "registers": bool(plausible and n_inl >= 25),
+    })
+    return res
+
+
+def main():
+    set_dir, out_json = sys.argv[1], sys.argv[2]
+    viz = sys.argv[3] if len(sys.argv) > 3 else None
+    ov = sorted(glob.glob(os.path.join(set_dir, "overview.*")))[0]
+    ov_gray, ov_size, ov_s = load_gray(ov)
+    ov_pts, ov_des = sift_features(ov_gray, 60000)
+    flann = cv2.FlannBasedMatcher(dict(algorithm=1, trees=6), dict(checks=96))
+    flann.add([ov_des]); flann.train()
+    report = {"set": os.path.basename(os.path.normpath(set_dir)),
+              "overview": {"file": os.path.basename(ov), "original_size": list(ov_size), "exif": exif_summary(ov),
+                           "work_scale": ov_s, "keypoints": int(len(ov_pts))},
+              "params": {"max_side": MAX_SIDE, "ratio": RATIO, "ransac": "USAC_MAGSAC thr 3 px (work px)"},
+              "closeups": []}
+    for p in sorted(glob.glob(os.path.join(set_dir, "closeup_*"))):
+        r = check_pair(ov_gray, ov_size, ov_s, ov_pts, ov_des, flann, p)
+        report["closeups"].append(r)
+        print("%-16s inliers=%-5s matches=%-5s Finl=%-5s H/F=%-6s scale=%-7s aniso=%-6s frac=%-7s ncc=%-6s reg=%s  [best ds %s]" % (
+            r["file"], r.get("inliers"), r.get("ratio_matches"), r.get("fundamental_inliers"), r.get("h_over_f_inliers"),
+            r.get("scale_factor"), r.get("anisotropy"),
+            r.get("footprint_fraction_of_overview"), r.get("ncc_vs_overview"), r.get("registers"),
+            r.get("best_closeup_downscale")), flush=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out_json)), exist_ok=True)
+    with open(out_json, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=1)
+    if viz:
+        img = cv2.imread(ov, cv2.IMREAD_COLOR)
+        s = min(1.0, 2000.0 / max(img.shape[:2]))
+        img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        for i, r in enumerate(report["closeups"]):
+            if "footprint_overview_px" not in r:
+                continue
+            poly = (np.float32(r["footprint_overview_px"]) * s)
+            if np.abs(poly).max() > 20000:
+                continue
+            col = (0, 255, 0) if r["registers"] else (0, 0, 255)
+            cv2.polylines(img, [poly.astype(np.int32).reshape(-1, 1, 2)], True, col, 3)
+            c = poly.mean(0)
+            cv2.putText(img, r["file"].split(".")[0].replace("closeup_", ""), (int(c[0]) - 20, int(c[1])),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.2, col, 3)
+        cv2.imwrite(viz, img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+
+
+if __name__ == "__main__":
+    main()
+
+==================================================
+END SOURCE: datasets/tools/sanity.py
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/sets_notes.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "order": [
+  "alexander_mosaic_sailko",
+  "vatican_map_sicilia",
+  "portonaccio_sarcophagus",
+  "claudian_table"
+ ],
+ "intro": "Four sets of real photographs (one overview + separately exposed close-ups of the same physical subject), all downloaded from Wikimedia Commons as original, unmodified bytes (SHA-1 checked against the Commons API). Layout: `datasets/real/<set>/overview.jpg`, `closeup_NN.jpg`. Machine-readable copy of everything below, plus the estimated homographies and footprints: `datasets/real/sources.json`. Scripts used for collection and QA: `datasets/tools/` (`commons.py`, `make_urls.py`, `fetch_originals.sh`, `sanity.py`, `build_docs.py`); raw check output and footprint overlays: `datasets/tools/out/`. Licence, author and date come from the Commons API (`extmetadata`) as of 2026-11-12.",
+ "method": "`datasets/tools/sanity.py`, one image pair at a time: both images are capped at 4000 px on the long side; SIFT (contrastThreshold 0.03; up to 60k overview / 12k close-up keypoints); the close-up is additionally tried at 1, 1/2, 1/4 and 1/8 of its working size and the trial with most inliers is kept; FLANN kNN + Lowe ratio 0.75; `cv2.findHomography(USAC_MAGSAC, 3 px)`. Reported: **ratio matches**, **H inliers**, **scale factor** = sqrt(|det J|) of the overview->close-up mapping at the point that lands on the close-up centre, converted to ORIGINAL pixel units of both files (close-up px per overview px; also given at the four close-up corners), **footprint** of the close-up in the overview frame, **NCC** between the overview and the close-up warped to overview resolution (a crop of the same file would give ~1.0 together with scale <= 1), and **H/F inliers** = homography inliers divided by fundamental-matrix inliers on the same matches (about 1 = one plane explains the pair; clearly below 1 = parallax, relief or lens distortion that a single homography cannot explain). `registers` = at least 25 inliers and a geometrically plausible (convex, non-degenerate) footprint. 'Independent capture' is judged from EXIF (own timestamp / camera / focal length) plus scale > 1.3. Images are read with `cv2.imread` defaults, i.e. EXIF orientation applied; all pixel sizes, footprints and homographies are in that displayed orientation. There is no ground-truth alignment: these numbers only show that a plain baseline does or does not lock on.",
+ "sets": {
+  "alexander_mosaic_sailko": {
+   "category": "1 - artwork / texture (flat, textured)",
+   "subject": "Alexander Mosaic (Battle of Issus), from the House of the Faun, Pompeii, c. 100 BC; Museo Archeologico Nazionale di Napoli, inv. 10020. Wall-mounted floor mosaic, roughly 5.8 x 3.1 m including border (size from literature, not measured).",
+   "description": "One photographer (Sailko), one camera (Canon PowerShot G12), one visit: overview at 11:35:44 and eleven close-ups during the following 75 seconds (2013-11-29). The close-ups overlap heavily and form a zoom hierarchy (footprints from 23% down to 0.7% of the overview frame; the three most magnified were taken at 12 mm instead of 6.1 mm focal length). All eleven are kept even though the brief asked for 3-10; closeup_11 is the most extreme and can be dropped.",
+   "caveats": [
+    "The overview file is 3188x2332, i.e. slightly cropped by the author from the camera's 3648x2736 frame, and the mosaic itself only spans about 2800 px of it (wall, rope barrier and plinth are also in frame).",
+    "Close-ups were taken from below and from the side: footprints are clearly trapezoidal and the scale factor varies by up to 2x across one close-up (see corner range).",
+    "H/F inlier ratios of 0.68-0.92 for the seven wider close-ups (01-06, 10): a single homography leaves up to a third of the geometrically consistent matches outside 3 px. Plausible causes are uncorrected wide-angle lens distortion of the compact camera and an uneven mosaic surface; cause not verified.",
+    "Daylight from windows: closeup_04, closeup_05 and closeup_10 have a blue cast and veiling glare on the right-hand (dark horses) area that is absent in the overview.",
+    "Large lacunae filled with plain mortar give big texture-less regions (more than half of closeup_01)."
+   ],
+   "file_notes": {
+    "overview.jpg": "whole mosaic on the museum wall",
+    "closeup_01.jpg": "left part: Alexander on Bucephalus, large mortar lacunae; strongly oblique",
+    "closeup_02.jpg": "centre: speared Persian rider, horse heads",
+    "closeup_03.jpg": "centre bottom: collapsed dark horse, lance on the ground",
+    "closeup_04.jpg": "right half: Darius' chariot and Persian cavalry; window glare",
+    "closeup_05.jpg": "right: chariot team (dark horses), mosaic border; window glare",
+    "closeup_06.jpg": "Darius and charioteer, chariot wheel (7.4 mm)",
+    "closeup_07.jpg": "fallen Persian with mirror-shield, below the chariot",
+    "closeup_08.jpg": "shield with reflected face, tight (12 mm zoom)",
+    "closeup_09.jpg": "heads of Persian nobles right of Darius (12 mm zoom)",
+    "closeup_10.jpg": "dark chariot horses; glare",
+    "closeup_11.jpg": "face of the Persian under the horses, bottom right (12 mm zoom); most extreme magnification"
+   },
+   "verdicts": {
+    "closeup_11.jpg": {
+     "note": "14x scale gap, only matched at 1/8 size"
+    },
+    "closeup_08.jpg": {
+     "note": "11x scale gap"
+    }
+   }
+  },
+  "vatican_map_sicilia": {
+   "category": "2 - text / document-like (wall map with lettering)",
+   "subject": "'Sicilia', fresco map in the Gallery of Maps (Galleria delle Carte Geografiche), Vatican Museums; Ignazio Danti and workshop, 1580-83. Flat wall painting, roughly 3 x 4 m (not measured). South is up.",
+   "description": "One photographer (Fabrizio Garrisi), same day (2022-12-10), two cameras: overview with a Canon EOS R at 24 mm, seven close-ups with a Sony ILCE-7 at 50 mm (EXIF times 67-70 minutes later; two camera clocks, so the real gap is not certain). Lettering: closeup_06 is the inscription cartouche (gold capitals on red, crisp in the close-up, smeared in the overview), closeup_07 has the 'APHRICVM MARE' title and coastal place names, closeup_02-05 the labelled city views (Messana, Syracusa, Panormus). closeup_05 contains closeup_02/03/04 at lower magnification, closeup_01 overlaps closeup_02, closeup_06 overlaps closeup_04 and closeup_07.",
+   "caveats": [
+    "The overview is NOT a straight-out-of-camera frame: saved from Adobe Photoshop (EXIF Software), perspective-corrected and cropped to 5470x4446. At 100% it shows doubled edges / smearing on fine lettering, so it may be a blend or a strongly resampled frame. It also includes the stucco frame, two busts and a railing; the map itself spans about 3900 of 5470 px.",
+    "Several close-ups were cropped by the author before upload (3550x3550, 2666x4000, 5098x4000, 3102x4654, 4670x3628 instead of the camera's 6000x4000). They are crops of their own exposures (distinct EXIF timestamps, and 5.5-5.9x the overview's pixel density), not crops of the overview or of closeup_05.",
+    "Easiest set geometrically: H/F inlier ratio 0.96-0.99, scale nearly constant across each close-up. Large blue sea areas are a repetitive wave pattern.",
+    "Licences are mixed: overview CC BY-SA 4.0, close-ups CC0."
+   ],
+   "file_notes": {
+    "overview.jpg": "whole map wall bay incl. frame and title tablet; perspective-corrected in Photoshop",
+    "closeup_01.jpg": "sea and small islands left of the city-view insets, left edge of the Messana inset",
+    "closeup_02.jpg": "city view 'MESSANA' (author-cropped, square)",
+    "closeup_03.jpg": "city view 'SYRACVSA' (author-cropped)",
+    "closeup_04.jpg": "city view 'PANORMVS' (author-cropped, portrait)",
+    "closeup_05.jpg": "all three city views in one frame (full 6000x4000 frame)",
+    "closeup_06.jpg": "inscription cartouche: dense gold lettering on red (author-cropped, portrait)",
+    "closeup_07.jpg": "'APHRICVM MARE' lettering, coast with place names, ships (author-cropped)"
+   },
+   "verdicts": {}
+  },
+  "portonaccio_sarcophagus": {
+   "category": "3 - challenging: clearly non-planar (deep relief, shifted viewpoints)",
+   "subject": "Portonaccio sarcophagus, Roman battle sarcophagus, c. AD 180; Museo Nazionale Romano, Palazzo Massimo alle Terme, Rome. Marble, very deep undercut relief in several depth layers, lid frieze above the chest, projecting corner masks. Roughly 2.4 m long (not measured).",
+   "description": "One photographer (Miguel Hermoso Cuesta), one camera (Canon EOS 600D, focal lengths 27-55 mm), 110 seconds (2014-02-28): near-frontal overview, then ten close-ups from varying positions and angles. Dark room with spot lighting, black background. Expected to break a planar model; it is the 'failure / poor consistency is fine' set.",
+   "caveats": [
+    "Non-planar: H/F inlier ratio 0.31-0.78 for eight of ten close-ups (0.95 for closeup_08, where the matched area is a single head). A homography locks onto the dominant depth layer only; expect ghosting and misalignment on the other layers.",
+    "The baseline still finds a plausible footprint for nine of ten close-ups, so the set is 'registers coarsely but not consistently' rather than 'fails outright'. Only closeup_09 fails completely.",
+    "Little overlap between close-ups (01/02 and 05/06 touch, 08/09 show the same mask); they are details, not a covering sweep.",
+    "Three files are stored landscape with an EXIF orientation tag (closeup_02, closeup_08, closeup_09). A loader that ignores EXIF orientation will see them rotated by 90 degrees."
+   ],
+   "file_notes": {
+    "overview.jpg": "front of chest and lid, near-frontal",
+    "closeup_01.jpg": "left trophy with helmet, cuirass and shields",
+    "closeup_02.jpg": "left pair of barbarian captives, full height (portrait)",
+    "closeup_03.jpg": "centre: charging Roman cavalry around the general",
+    "closeup_04.jpg": "lid frieze, left scene",
+    "closeup_05.jpg": "right trophy",
+    "closeup_06.jpg": "right pair of captives, heads and shoulders",
+    "closeup_07.jpg": "battle scene upper left of centre, crossed standards",
+    "closeup_08.jpg": "right corner mask of the lid, seen close to the overview's direction (portrait)",
+    "closeup_09.jpg": "same right corner mask from a clearly different direction (portrait)",
+    "closeup_10.jpg": "lid frieze, right scene, taken obliquely"
+   },
+   "verdicts": {
+    "closeup_09.jpg": {
+     "note": "expected: large viewpoint change on a fully 3D head"
+    },
+    "closeup_10.jpg": {
+     "note": "oblique view; footprint skewed (corner scales 2.8-5.1), homography fits under a third of the consistent matches"
+    },
+    "closeup_03.jpg": {
+     "note": "but only 38% of the geometrically consistent matches fit the plane"
+    }
+   }
+  },
+  "claudian_table": {
+   "category": "2 - text / document-like (inscription); harder, mixed-session variant (delivered as the optional 4th set)",
+   "subject": "Claudian Table / Lyon Tablet (Table claudienne), bronze plate with Claudius' speech of AD 48, 1.93 x 1.39 m (literature); Lugdunum museum, Lyon. Flat bronze with engraved capitals; appearance depends strongly on lighting.",
+   "description": "Mixed photographers and sessions, assembled to get dense text with readable close-ups. `overview.jpg` (Phyrexian, 2025-06-24, tablet fills the frame) and closeup_01-04 (Sukkoria, 2025-06-22, a compact camera zoomed onto ligatures in the lower right column) evidently show the tablet in the same display and lighting, two days apart (venue per the overview's Commons title; not stated for the close-ups). closeup_05 (Marie-Lan Nguyen, D850) and closeup_06 (Romainbehar, phone) were taken in January 2019 under different lighting, apparently at a temporary exhibition at the Musee des Beaux-Arts de Lyon (stated in the Commons title of closeup_06; assumed for the Nguyen photos because closeup_06 matches their lighting, not confirmed). `overview_alt.jpg` is the 34.7 MP overview from the same photographer and session as closeup_05 (two minutes earlier), included so the 2019 close-ups also have a same-lighting overview. closeup_01 lies inside closeup_02; closeup_05 overlaps closeup_02.",
+   "caveats": [
+    "Deviation from the requested layout: this directory contains a second overview, `overview_alt.jpg`. Ignore it, or use it instead of `overview.jpg` for closeup_05/06.",
+    "Against `overview.jpg`: the four same-display close-ups register (two with only 32 and 40 inliers), closeup_05 registers weakly (38 inliers), closeup_06 stays below the threshold (23 inliers). Against `overview_alt.jpg` the picture flips: closeup_05/06 get 475/444 inliers, the 2025 close-ups do not register. The two overviews give mutually consistent scales for every close-up that produced a homography against both (ratio 1.657 +/- 0.01), so the weak registrations are very likely correct; this is a cross-check, not ground truth.",
+    "Why it is hard: engraved strokes flip between bright and dark with the light direction (NCC -0.01 for closeup_06 against overview.jpg despite a consistent homography), specular bronze, and highly repetitive lettering.",
+    "Large scale gaps against overview.jpg (5.4-10.4x for the 2025 close-ups) because that overview is only 11 MP.",
+    "closeup_05 is 7878x5251 = 41.4 MP, marginally over the 40 MP guideline; original kept. closeup_06 is stored landscape with an EXIF orientation tag.",
+    "Licences are mixed: CC BY-SA 4.0 (overview, closeup_01-04), public domain (overview_alt, closeup_05), CC0 (closeup_06)."
+   ],
+   "alt_overview": {
+    "file": "overview_alt.jpg",
+    "json": "claudian_table_alt.json",
+    "text": "Scale factors here are relative to the 6808 px alternative overview."
+   },
+   "file_notes": {
+    "overview.jpg": "whole tablet, Lugdunum museum display, 2025; frame-filling",
+    "overview_alt.jpg": "ALTERNATIVE overview: whole tablet, January 2019 session of closeup_05, 34.7 MP",
+    "closeup_01.jpg": "ligatures, lower right column (17.8 mm zoom)",
+    "closeup_02.jpg": "ligatures, lower right column, wider (contains closeup_01)",
+    "closeup_03.jpg": "ligatures, bottom right corner of the text",
+    "closeup_04.jpg": "ligatures, right edge of the right column",
+    "closeup_05.jpg": "middle of the right column, 2019 lighting; 41.4 MP",
+    "closeup_06.jpg": "top of the fracture between the two plates, 2019, phone (portrait)"
+   },
+   "verdicts": {
+    "closeup_05.jpg": {
+     "note": "different session and lighting (2019); 475 inliers against overview_alt.jpg"
+    },
+    "closeup_06.jpg": {
+     "note": "different session and lighting (2019); homography is consistent with the overview_alt result but support is too thin; 444 inliers against overview_alt.jpg"
+    },
+    "closeup_03.jpg": {
+     "note": "10x scale gap"
+    },
+    "closeup_04.jpg": {
+     "note": "10x scale gap"
+    }
+   }
+  }
+ },
+ "general_caveats": [
+  "No ground-truth registration exists for any set. Inlier counts and scale factors come from the baseline described above.",
+  "CC BY-SA / CC BY files require attribution (and share-alike for derivatives) if images or mosaics made from them are published; keep this file with the data.",
+  "The photographed objects are ancient or 16th-century works (no copyright in the artwork itself). Italian cultural-heritage rules can restrict commercial reuse of images of objects in Italian state museums (Naples mosaic, Rome sarcophagus) independently of copyright; not relevant for internal evaluation, not checked further.",
+  "Four files carry an EXIF orientation tag other than 1 (flagged in the tables). OpenCV's imread applies it by default; Pillow and many Android decoders do not.",
+  "Re-downloading: upload.wikimedia.org throttles scripted downloads of originals (HTTP 429 with Retry-After 600 after roughly 6-9 files); `fetch_originals.sh` waits and resumes."
+ ],
+ "rejected": [
+  "Alexander Mosaic, series by Benjamín Núñez González (Commons 'Mosaico de Issos, Nápoles, Italia, 2016 01.jpg' to '... 29.jpg', CC BY-SA 4.0, 4000x3000 each, one six-minute session; no. 10 is the overview): 28 close-ups, many overlapping, going down to tessera-level macro shots. Looked at thumbnails only; not downloaded (same subject as set 1, and about 145 MB would exceed the size budget) and NOT sanity-checked. Good next candidate for a more extreme zoom hierarchy.",
+  "Other Garrisi map series from the same gallery (Sardinia: overview + 4 'particolare' files; Corsica: 4 details): same structure as the Sicilia set; listed via the API only, not downloaded or checked.",
+  "Rosetta Stone (Commons has several visitor series): behind glass with reflections; listed only, not tested.",
+  "Repetitive-pattern subject (tiled facade / brick wall): not searched; the non-planar option was chosen for set 3.",
+  "The Met, National Gallery of Art, Rijksmuseum, Smithsonian, Library of Congress: not searched. Their 'detail' images usually come without EXIF, so separate exposures cannot be told apart from crops of one high-resolution capture as reliably as with the Commons visitor photos used here."
+ ],
+ "unverified": [
+  "Licence statements are taken from the Commons API as displayed on 2026-11-12; the uploaders' right to license was not independently checked.",
+  "Physical dimensions of the subjects are from general literature / memory, not measured; do not use them for metric scale.",
+  "Whether weak registrations (under about 50 inliers: claudian_table closeup_03-06, portonaccio closeup_10) are pixel-accurate. Their footprints were only checked for plausibility on the overlay images and, for the Claudian table, by scale consistency between the two overviews.",
+  "The cause of the 0.7-0.9 H/F inlier ratio on the (nominally flat) Alexander Mosaic.",
+  "Exactly how the Sicilia overview was processed (perspective correction is evident; stitching or blending is suspected from doubled edges, not confirmed)."
+ ]
+}
+==================================================
+END SOURCE: datasets/tools/sets_notes.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/sets.json
+LANGUAGE: JSON
+BEGIN SOURCE
+==================================================
+{
+ "alexander_mosaic_sailko": {
+  "files": [
+   [
+    "overview.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 01.JPG"
+   ],
+   [
+    "closeup_01.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 02.JPG"
+   ],
+   [
+    "closeup_02.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 03.JPG"
+   ],
+   [
+    "closeup_03.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 04.JPG"
+   ],
+   [
+    "closeup_04.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 05.JPG"
+   ],
+   [
+    "closeup_05.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 06.JPG"
+   ],
+   [
+    "closeup_06.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 07.JPG"
+   ],
+   [
+    "closeup_07.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 08.JPG"
+   ],
+   [
+    "closeup_08.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 09.JPG"
+   ],
+   [
+    "closeup_09.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 10.JPG"
+   ],
+   [
+    "closeup_10.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 11.JPG"
+   ],
+   [
+    "closeup_11.jpg",
+    "File:Battaglia di isso, prob. copia di opera del IV sec ac di philoxenos d'eretria, 125-120 ac ca. da casa del fauno a pompei, 10020, 12.JPG"
+   ]
+  ]
+ },
+ "portonaccio_sarcophagus": {
+  "files": [
+   [
+    "overview.jpg",
+    "File:Sarcófago de Portonaccio. 01.JPG"
+   ],
+   [
+    "closeup_01.jpg",
+    "File:Sarcófago de Portonaccio. 02.JPG"
+   ],
+   [
+    "closeup_02.jpg",
+    "File:Sarcófago de Portonaccio. 03.JPG"
+   ],
+   [
+    "closeup_03.jpg",
+    "File:Sarcófago de Portonaccio. 04.JPG"
+   ],
+   [
+    "closeup_04.jpg",
+    "File:Sarcófago de Portonaccio. 05.JPG"
+   ],
+   [
+    "closeup_05.jpg",
+    "File:Sarcófago de Portonaccio. 06.JPG"
+   ],
+   [
+    "closeup_06.jpg",
+    "File:Sarcófago de Portonaccio. 07.jpg"
+   ],
+   [
+    "closeup_07.jpg",
+    "File:Sarcófago de Portonaccio. 08.JPG"
+   ],
+   [
+    "closeup_08.jpg",
+    "File:Sarcófago de Portonaccio. 09.JPG"
+   ],
+   [
+    "closeup_09.jpg",
+    "File:Sarcófago de Portonaccio. 10.JPG"
+   ],
+   [
+    "closeup_10.jpg",
+    "File:Sarcófago de Portonaccio. 11.JPG"
+   ]
+  ]
+ },
+ "claudian_table": {
+  "files": [
+   [
+    "overview.jpg",
+    "File:Lyon - Lugdunum Musée et théâtres romains 6746.jpg"
+   ],
+   [
+    "overview_alt.jpg",
+    "File:Tabula Claudiana Lugdunum AD12 n1.jpg"
+   ],
+   [
+    "closeup_01.jpg",
+    "File:Table claudienne - ligatures - 01.jpg"
+   ],
+   [
+    "closeup_02.jpg",
+    "File:Table claudienne - ligatures - 02.jpg"
+   ],
+   [
+    "closeup_03.jpg",
+    "File:Table claudienne - ligatures - 03.jpg"
+   ],
+   [
+    "closeup_04.jpg",
+    "File:Table claudienne - ligatures - 04.jpg"
+   ],
+   [
+    "closeup_05.jpg",
+    "File:Tabula Claudiana Lugdunum AD12 n2.jpg"
+   ],
+   [
+    "closeup_06.jpg",
+    "File:MBA Lyon - Claude 2018 - Table claudienne, haut de la fracture entre les plaques.jpg"
+   ]
+  ]
+ },
+ "vatican_map_sicilia": {
+  "files": [
+   [
+    "overview.jpg",
+    "File:Sicilia - Galleria delle Carte Geografiche -FG.jpg"
+   ],
+   [
+    "closeup_01.jpg",
+    "File:Sicilia. Galleria delle carte geografiche. Musei Vaticani -FG7.jpg"
+   ],
+   [
+    "closeup_02.jpg",
+    "File:Veduta di Messina. Sicilia. Galleria delle carte geografiche -FG.jpg"
+   ],
+   [
+    "closeup_03.jpg",
+    "File:Veduta di Siracusa. Sicilia. Galleria delle carte geografiche -FG.jpg"
+   ],
+   [
+    "closeup_04.jpg",
+    "File:Veduta di Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg"
+   ],
+   [
+    "closeup_05.jpg",
+    "File:Vedute di Messina Siracusa e Palermo. Sicilia. Galleria delle carte geografiche -FG.jpg"
+   ],
+   [
+    "closeup_06.jpg",
+    "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG4.jpg"
+   ],
+   [
+    "closeup_07.jpg",
+    "File:Sicilia. Galleria delle carte geografiche, Musei Vaticani -FG5.jpg"
+   ]
+  ]
+ }
+}
+==================================================
+END SOURCE: datasets/tools/sets.json
+==================================================
+
+==================================================
+FILE PATH: datasets/tools/sizes.py
+LANGUAGE: Python
+BEGIN SOURCE
+==================================================
+"""sizes.py <Category> <regex> -> title, WxH, MB, license, author for matching files"""
+import sys, re
+sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import commons
+rx = re.compile(sys.argv[2])
+titles = [t for t in commons.category_titles(sys.argv[1], "file") if rx.search(t)]
+info = commons.imageinfo(titles)
+tot = 0
+for t in titles:
+    s = commons.summarize(t, info[t]); tot += s["bytes"]
+    print("%-70s %5dx%-5d %5.1fMB %s | %s | %s" % (t[-70:], s["width"], s["height"], s["bytes"]/1e6, s["license"], s["author"][:40], s["date_original"][:19]))
+print("total %.1f MB" % (tot/1e6))
+
+==================================================
+END SOURCE: datasets/tools/sizes.py
+==================================================
+

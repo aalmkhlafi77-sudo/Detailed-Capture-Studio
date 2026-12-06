@@ -1,0 +1,2950 @@
+==================================================
+FILE PATH: android/app/src/main/AndroidManifest.xml
+LANGUAGE: XML
+BEGIN SOURCE
+==================================================
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:name=".DcApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DetailedCapture">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ProcessingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.detailedcapture.app.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
+
+==================================================
+END SOURCE: android/app/src/main/AndroidManifest.xml
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/CameraScreen.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.math.sqrt
+
+private data class Lens(val info: CameraInfo, val label: String, val id: String)
+
+private data class Live(
+    val found: Boolean = false, val quad: List<Offset> = emptyList(), val previewScale: Double = 0.0, val overlap: Double = 0.0,
+    val sharpness: Double = 0.0, val clipHi: Double = 0.0, val clipLo: Double = 0.0, val analysisW: Int = 0, val stamp: Long = 0,
+)
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun describe(info: CameraInfo, index: Int): Lens {
+    val c2 = runCatching { Camera2CameraInfo.from(info) }.getOrNull()
+    val id = c2?.cameraId ?: "$index"
+    var label = "Camera $id"
+    runCatching {
+        val fl = c2?.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+        val sensor = c2?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        if (fl != null && sensor != null && sensor.width > 0) {
+            val eq = fl * 43.27f / sqrt(sensor.width * sensor.width + sensor.height * sensor.height)
+            label = when {
+                eq < 20 -> "Ultra-wide ${eq.toInt()} mm"
+                eq < 35 -> "Wide ${eq.toInt()} mm"
+                else -> "Tele ${eq.toInt()} mm"
+            }
+        }
+    }
+    return Lens(info, label, id)
+}
+
+/** Camera capture for the overview or for close-ups, with live placement guidance on the overview. */
+@OptIn(ExperimentalCamera2Interop::class)
+@Composable
+fun CameraScreen(nav: Nav, s: Screen.Camera) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    val project = rememberProject(s.dir, tick)
+    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var asked by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; asked = true }
+    LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
+    var captured by remember { mutableIntStateOf(0) }
+    fun leave() {
+        if (s.deleteIfEmpty && captured == 0) scope.launch { withContext(Dispatchers.IO) { runCatching { Repo.delete(s.dir) } }; nav.pop() }
+        else if (s.role == "overview" && captured > 0) nav.replace(Screen.ProjectS(s.dir))
+        else nav.pop()
+    }
+    BackHandler { leave() }
+
+    if (!granted) {
+        Column(Modifier.fillMaxSize().background(Palette.bg).padding(28.dp), verticalArrangement = Arrangement.Center) {
+            Text("Camera access is needed to take photos", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Detailed Capture uses the camera only to take the overview and close-up photos you ask for. Photos stay on this device. You can also work entirely with imported photos.",
+                color = Palette.dim, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 10.dp, bottom = 18.dp))
+            Button(onClick = {
+                if (asked && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(context as android.app.Activity, Manifest.permission.CAMERA))
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                else permission.launch(Manifest.permission.CAMERA)
+            }, modifier = Modifier.testTag("btn_grant")) { Text(if (asked) "Open settings / try again" else "Allow camera") }
+            OutlinedButton(onClick = { leave() }, modifier = Modifier.padding(top = 8.dp)) { Text("Go back and import photos instead") }
+        }
+        return
+    }
+
+    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    var lenses by remember { mutableStateOf<List<Lens>>(emptyList()) }
+    var lensIdx by remember { mutableIntStateOf(0) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var ev by remember { mutableFloatStateOf(0f) }
+    var auto by remember { mutableStateOf(false) }
+    var rawOn by remember { mutableStateOf(false) }
+    var rawSupported by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(Live()) }
+    var steady by remember { mutableStateOf(true) }
+    var busyShot by remember { mutableStateOf(false) }
+    var flash by remember { mutableStateOf<String?>(null) }
+    var lastAutoCentre by remember { mutableStateOf<Offset?>(null) }
+    var lastShotAt by remember { mutableStateOf(0L) }
+    var captureW by remember { mutableIntStateOf(4000) }
+
+    // ---- steadiness from the gyroscope ------------------------------------------------------------
+    DisposableEffect(Unit) {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        var calmSince = 0L
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val w = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
+                val now = System.currentTimeMillis()
+                if (w > 0.07f) calmSince = 0L else if (calmSince == 0L) calmSince = now
+                val st = calmSince != 0L && now - calmSince > 450
+                if (st != steady) steady = st
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (gyro != null) sm.registerListener(l, gyro, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(l); analysisExecutor.shutdown() }
+    }
+
+    // ---- bind use cases ---------------------------------------------------------------------------
+    LaunchedEffect(lensIdx, rawOn) {
+        try {
+            val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context).get() }
+            val infos = provider.availableCameraInfos
+            val back = infos.filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }.ifEmpty { infos }
+            if (back.isEmpty()) {
+                error = "This device has no usable camera. You can still import photos."
+                return@LaunchedEffect
+            }
+            lenses = back.mapIndexed { i, info -> describe(info, i) }
+            val lens = lenses[lensIdx.coerceIn(0, lenses.lastIndex)]
+            val caps = runCatching { ImageCapture.getImageCaptureCapabilities(lens.info) }.getOrNull()
+            rawSupported = caps?.supportedOutputFormats?.contains(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) == true
+            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+            val capBuilder = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(100)
+                .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build())
+            if (rawOn && rawSupported) capBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+            val cap = capBuilder.build()
+            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            var lastRun = 0L
+            analysis.setAnalyzer(analysisExecutor) { img ->
+                try {
+                    val now = System.currentTimeMillis()
+                    if (now - lastRun >= 650) {
+                        lastRun = now
+                        val plane = img.planes[0]
+                        val dirArg = if (s.role == "closeup") s.dir.absolutePath else ""
+                        val r = Core.locate(dirArg, plane.buffer, img.width, img.height, plane.rowStride, img.imageInfo.rotationDegrees)
+                        val q = r.optJSONArray("quad")
+                        live = Live(
+                            found = r.optBoolean("found"),
+                            quad = if (q != null) (0 until q.length()).map { Offset(q.getJSONArray(it).getDouble(0).toFloat(), q.getJSONArray(it).getDouble(1).toFloat()) } else emptyList(),
+                            previewScale = r.optDouble("previewScale", 0.0), overlap = r.optDouble("overlapWithAccepted", 0.0),
+                            sharpness = r.optDouble("sharpness", 0.0), clipHi = r.optDouble("clipHi", 0.0), clipLo = r.optDouble("clipLo", 0.0),
+                            analysisW = r.optInt("w", img.width), stamp = now)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    img.close()
+                }
+            }
+            provider.unbindAll()
+            camera = provider.bindToLifecycle(lifecycleOwner, lens.info.cameraSelector, preview, cap, analysis)
+            imageCapture = cap
+            captureW = cap.resolutionInfo?.let { maxOf(it.resolution.width, it.resolution.height) } ?: 4000
+            locked = false
+            error = null
+        } catch (e: Exception) {
+            error = "The camera could not be started (${e.message ?: e.javaClass.simpleName}). You can still import photos."
+        }
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
+
+    fun setLock(on: Boolean) {
+        val cam = camera ?: return
+        runCatching {
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(
+                CaptureRequestOptions.Builder()
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, on)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, on).build())
+            if (!on) cam.cameraControl.cancelFocusAndMetering()
+        }
+        locked = on
+    }
+
+    fun shoot() {
+        val cap = imageCapture ?: return
+        if (busyShot) return
+        if (Repo.freeBytes() < 96L * 1024 * 1024) {
+            flash = "Storage is almost full. Free up space before taking more photos."
+            return
+        }
+        busyShot = true
+        lastShotAt = System.currentTimeMillis()
+        val dir = File(s.dir, "originals").apply { mkdirs() }
+        val stamp = System.currentTimeMillis().toString(36)
+        val jpg = File(dir, ".incoming-$stamp.jpg")
+        val dng = File(dir, "raw-$stamp.dng")
+        val lens = lenses.getOrNull(lensIdx)
+        val capMeta = JSONObject().put("lensId", lens?.id ?: "").put("lensLabel", lens?.label ?: "").put("aeLocked", locked).put("evIndex", ev.toInt()).put("auto", auto)
+        val hint = s.hint
+        val usingRaw = rawOn && rawSupported
+        val cb = object : ImageCapture.OnImageSavedCallback {
+            var pending = if (usingRaw) 2 else 1
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                if (--pending > 0) return
+                busyShot = false
+                captured++
+                val sidecars = JSONArray().apply { if (usingRaw && dng.exists()) put("originals/${dng.name}") }
+                val role = s.role
+                if (role == "overview") {
+                    flash = "Analysing overview…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { Repo.registerFile(s.dir, jpg, "jpg", "overview", null, "camera", "", capMeta, sidecars) } }
+                        r.onSuccess { nav.replace(Screen.ProjectS(s.dir)) }.onFailure { captured--; flash = it.message }
+                    }
+                } else {
+                    flash = "Captured — checking…"
+                    JobManager.addFrame(s.dir, "Analysing close-up") { Repo.registerFile(s.dir, jpg, "jpg", "closeup", hint, "camera", "", capMeta, sidecars) }
+                    JobManager.register(s.dir)
+                }
+            }
+            override fun onError(e: ImageCaptureException) {
+                busyShot = false
+                jpg.delete()
+                flash = "Capture failed: ${e.message ?: "camera error"}"
+            }
+        }
+        val exec = ContextCompat.getMainExecutor(context)
+        runCatching {
+            if (usingRaw) cap.takePicture(ImageCapture.OutputFileOptions.Builder(dng).build(), ImageCapture.OutputFileOptions.Builder(jpg).build(), exec, cb)
+            else cap.takePicture(ImageCapture.OutputFileOptions.Builder(jpg).build(), exec, cb)
+        }.onFailure { busyShot = false; flash = "Capture failed: ${it.message}" }
+    }
+
+    // ---- guidance ---------------------------------------------------------------------------------
+    val liveFresh = System.currentTimeMillis() - live.stamp < 2500
+    val predicted = if (live.found && live.analysisW > 0) live.previewScale * captureW / live.analysisW else 0.0
+    val accepted = project?.count("accepted") ?: 0
+    val blurry = live.sharpness in 0.01..3.5
+    val guidance: Pair<String, Color> = when {
+        error != null -> error!! to Palette.red
+        s.role == "overview" -> when {
+            live.clipHi > 0.06 -> "Bright areas are clipping — lower the exposure" to Palette.amber
+            blurry -> "Image looks soft — tap to focus and hold steady" to Palette.amber
+            else -> "Fit the whole subject, square-on, in even light" to Color.White
+        }
+        live.clipHi > 0.08 -> "Highlights are clipping (glare?) — change angle or lower exposure" to Palette.amber
+        live.clipLo > 0.5 -> "Too dark — add light or raise exposure" to Palette.amber
+        !steady -> "Hold steady…" to Palette.amber
+        blurry -> "Looks soft — tap to focus" to Palette.amber
+        !liveFresh || !live.found -> (if (accepted > 0) "Can't place this view on the overview yet. If you are very close, step back for an intermediate shot (2–4× per step)." else "Looking for this area on the overview…") to Color.White
+        predicted < 1.3 -> "Move closer — this would add almost no detail (%.1f×)".format(predicted) to Palette.amber
+        predicted > 5.5 -> "Very close (%.1f×). It may need an intermediate shot to be verified.".format(predicted) to Palette.amber
+        accepted > 0 && live.overlap < 0.08 -> "≈%.1f× detail · no overlap with verified area — fine if it matches the overview, safer with ~30%% overlap".format(predicted) to Color.White
+        else -> "≈%.1f× detail · %d%% overlap with verified area — good".format(predicted, (live.overlap * 100).toInt()) to Palette.teal
+    }
+    // ---- auto capture: steady, placed, sharp, and a new position ------------------------------------
+    LaunchedEffect(live, steady, auto) {
+        if (!auto || s.role != "closeup" || busyShot || !steady || !live.found || !liveFresh || blurry || predicted < 1.3) return@LaunchedEffect
+        if (System.currentTimeMillis() - lastShotAt < 1800) return@LaunchedEffect
+        val c = Offset(live.quad.map { it.x }.average().toFloat(), live.quad.map { it.y }.average().toFloat())
+        val sizeN = (live.quad.maxOf { it.x } - live.quad.minOf { it.x }).coerceAtLeast(0.01f)
+        val prev = lastAutoCentre
+        if (prev == null || (prev - c).getDistance() > 0.3f * sizeN) {
+            lastAutoCentre = c
+            shoot()
+        }
+    }
+    LaunchedEffect(flash) { if (flash != null) { kotlinx.coroutines.delay(4500); flash = null } }
+    val jobState by JobManager.state.collectAsState()
+    LaunchedEffect(jobState == null) { tick++ }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView({ previewView }, Modifier.fillMaxSize().pointerInput(camera) {
+            detectTapGestures { pos ->
+                val cam = camera ?: return@detectTapGestures
+                val pt = previewView.meteringPointFactory.createPoint(pos.x, pos.y)
+                runCatching { cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(pt).apply { if (locked) disableAutoCancel() }.build()) }
+                flash = if (locked) "Focus set and held" else "Focusing"
+            }
+        })
+        // top bar
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { leave() }, modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Spacer(Modifier.width(8.dp))
+            Text(if (s.role == "overview") "Overview photo" else "Close-ups", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (rawSupported) FilterChip(selected = rawOn, onClick = { rawOn = !rawOn }, label = { Text("RAW+JPEG") })
+        }
+        // guidance banner
+        Text(guidance.first, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp, start = 16.dp, end = 16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.62f))
+            .padding(horizontal = 12.dp, vertical = 8.dp).testTag("guidance"), color = guidance.second, fontSize = 14.sp, lineHeight = 19.sp)
+        // mini-map with live placement
+        val p = project
+        val ov = p?.overview
+        if (s.role == "closeup" && p != null && ov != null) {
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 118.dp, end = 12.dp).width(132.dp).aspectRatio(ov.width / ov.height.toFloat().coerceAtLeast(1f))
+                .clip(RoundedCornerShape(8.dp)).border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(8.dp))) {
+                Thumb(p.file(ov.thumb), Modifier.fillMaxSize())
+                Canvas(Modifier.fillMaxSize()) {
+                    fun n(x: Float, y: Float) = Offset(x / ov.width * size.width, y / ov.height * size.height)
+                    for (f in p.closeups) if (f.hasPosition && f.displayStatus == "accepted") {
+                        val path = Path()
+                        f.footprint.forEachIndexed { i, pt -> val o = n(pt.x, pt.y); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                        path.close()
+                        drawPath(path, Palette.teal.copy(alpha = 0.35f)); drawPath(path, Palette.teal, style = Stroke(1.5f))
+                    }
+                    s.hint?.let { h ->
+                        val a = n(h.optDouble("x").toFloat(), h.optDouble("y").toFloat())
+                        drawRect(Color.White, a, Size((h.optDouble("w") / ov.width * size.width).toFloat(), (h.optDouble("h") / ov.height * size.height).toFloat()),
+                            style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f))))
+                    }
+                    if (live.found && liveFresh && live.quad.size == 4) {
+                        val path = Path()
+                        live.quad.forEachIndexed { i, q -> val o = Offset(q.x * size.width, q.y * size.height); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                        path.close()
+                        drawPath(path, Palette.amber, style = Stroke(3f))
+                    }
+                }
+            }
+        }
+        // bottom controls
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            flash?.let { Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp).testTag("camera_flash")) }
+            // recent close-ups with their verdicts
+            if (s.role == "closeup" && p != null && p.closeups.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                items(p.closeups.takeLast(8).reversed(), key = { it.id }) { f ->
+                    val st = f.displayStatus
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).border(2.dp, Palette.status(st), RoundedCornerShape(8.dp)).clickable { nav.push(Screen.FrameS(s.dir, f.id)) }) {
+                        Thumb(p.file(f.thumb), Modifier.fillMaxSize())
+                    }
+                }
+            }
+            val expState = camera?.cameraInfo?.exposureState
+            if (expState != null && expState.isExposureCompensationSupported) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Exposure", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(64.dp))
+                Slider(ev, { v ->
+                    ev = Math.round(v).toFloat()
+                    runCatching { camera?.cameraControl?.setExposureCompensationIndex(ev.toInt()) }
+                }, valueRange = expState.exposureCompensationRange.lower.toFloat()..expState.exposureCompensationRange.upper.toFloat(), modifier = Modifier.weight(1f))
+                Text("%+.1f EV".format(ev * expState.exposureCompensationStep.toFloat()), color = Color.White, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                    FilterChip(selected = locked, onClick = { setLock(!locked) }, label = { Text(if (locked) "AE/AWB locked" else "Lock exposure") },
+                        leadingIcon = { Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen, null, Modifier.size(16.dp)) })
+                    if (lenses.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        lenses.forEachIndexed { i, l -> FilterChip(selected = i == lensIdx, onClick = { lensIdx = i }, label = { Text(l.label, fontSize = 11.sp) }) }
+                    }
+                }
+                Box(Modifier.size(76.dp).clip(CircleShape).background(Color.White.copy(alpha = if (busyShot) 0.4f else 1f)).clickable(enabled = !busyShot && imageCapture != null) { shoot() }.testTag("shutter"),
+                    contentAlignment = Alignment.Center) { Box(Modifier.size(62.dp).clip(CircleShape).border(3.dp, Color.Black, CircleShape)) }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    if (s.role == "closeup") FilterChip(selected = auto, onClick = { auto = !auto; lastAutoCentre = null }, label = { Text(if (auto) "Auto capture on" else "Auto capture") })
+                    if (s.role == "closeup") Text("${p?.count("accepted") ?: 0} verified · ${captured} taken", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (s.role == "closeup") OutlinedButton(onClick = { leave() }, modifier = Modifier.padding(top = 4.dp).height(34.dp)) { Text("Done", fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/CameraScreen.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Core.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
+
+/** Thin bridge to the native core. Every command goes through one generic JSON entry point. */
+object Core {
+    init {
+        System.loadLibrary("dcjni")
+    }
+
+    private external fun nativeCall(cmd: String, args: String, token: Long, threads: Int, memMB: Int): String
+    private external fun nativeCancel(token: Long)
+    private external fun nativeProgress(token: Long): String
+    private external fun nativeLocate(dir: String, buffer: ByteBuffer, w: Int, h: Int, rowStride: Int, rotation: Int): String
+
+    class CoreException(val code: String, message: String) : Exception(message)
+
+    data class Progress(val stage: String, val fraction: Double, val detail: String)
+
+    private val tokens = AtomicLong(1000)
+
+    /** Worker threads and memory budget for heavy jobs; set from device capabilities at start-up. */
+    @Volatile var threads = 2
+    @Volatile var memMB = 384
+
+    fun newToken(): Long = tokens.incrementAndGet()
+
+    /** Blocking call. Throws [CoreException] with a plain-language message on failure. */
+    fun call(cmd: String, args: JSONObject = JSONObject(), token: Long = 0): JSONObject {
+        val raw = nativeCall(cmd, args.toString(), token, threads, memMB)
+        val r = JSONObject(raw)
+        if (!r.optBoolean("ok")) {
+            val e = r.optJSONObject("error")
+            throw CoreException(e?.optString("code") ?: "internal", e?.optString("message") ?: "Unknown error")
+        }
+        return r.optJSONObject("data") ?: JSONObject()
+    }
+
+    fun cancel(token: Long) = nativeCancel(token)
+
+    fun progress(token: Long): Progress? {
+        val s = nativeProgress(token)
+        if (s.isEmpty()) return null
+        val j = JSONObject(s)
+        return Progress(j.optString("stage"), j.optDouble("fraction", 0.0), j.optString("detail"))
+    }
+
+    fun locate(dir: String, buffer: ByteBuffer, w: Int, h: Int, rowStride: Int, rotation: Int): JSONObject =
+        JSONObject(nativeLocate(dir, buffer, w, h, rowStride, rotation))
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Core.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Export.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+
+data class ExportDone(val file: File, val mime: String, val summary: String)
+
+object Exports {
+    /** last finished export per project dir (shown in the export sheet for Share / Save as) */
+    val last = kotlinx.coroutines.flow.MutableStateFlow<ExportDone?>(null)
+
+    private fun safeName(s: String) = s.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifEmpty { "capture" }
+
+    fun flat(project: Project, format: String, scale: Double = 1.0, quality: Int = 95) {
+        val ext = when (format) { "jpeg" -> "jpg"; "tiff" -> "tif"; else -> "png" }
+        val out = File(Repo.exportsDir, "${safeName(project.name)}-${System.currentTimeMillis().toString(36)}.$ext")
+        JobManager.enqueue(Job("export", project.dir, "Exporting ${format.uppercase()}") { job ->
+            val r = Core.call("export.flat", JSONObject().put("dir", project.dir.absolutePath).put("format", format).put("path", out.absolutePath)
+                .put("scale", scale).put("quality", quality), job.token)
+            val mime = when (format) { "jpeg" -> "image/jpeg"; "tiff" -> "image/tiff"; else -> "image/png" }
+            val s = "${r.optInt("width")} × ${r.optInt("height")} px · ${fmtBytes(r.optLong("bytes"))} · 8-bit ${r.optString("colorSpace")}"
+            last.value = ExportDone(out, mime, s)
+            "Exported $s"
+        })
+    }
+
+    fun tilePackage(project: Project, format: String) {
+        val base = "${safeName(project.name)}-tiles-${System.currentTimeMillis().toString(36)}"
+        val dir = File(Repo.exportsDir, base)
+        val zip = File(Repo.exportsDir, "$base.zip")
+        JobManager.enqueue(Job("export", project.dir, "Exporting tile package") { job ->
+            try {
+                val r = Core.call("export.tiles", JSONObject().put("dir", project.dir.absolutePath).put("outDir", dir.absolutePath).put("format", format), job.token)
+                Repo.zipDir(dir, zip, { p -> job.manualProgress = Core.Progress("Packaging tiles", p, "") }, { job.cancelled })
+                val s = "${r.optInt("width")} × ${r.optInt("height")} px pyramid · ${r.optInt("files")} files · ${fmtBytes(zip.length())}"
+                last.value = ExportDone(zip, "application/zip", s)
+                "Tile package ready ($s)"
+            } finally {
+                dir.deleteRecursively()
+            }
+        })
+    }
+
+    fun archive(project: Project, includeResult: Boolean) {
+        val out = File(Repo.exportsDir, "${safeName(project.name)}-${System.currentTimeMillis().toString(36)}.dcap.zip")
+        JobManager.enqueue(Job("export", project.dir, "Writing project archive") { job ->
+            Repo.writeArchive(project, out, includeResult, { p -> job.manualProgress = Core.Progress("Writing project archive", p, "") }, { job.cancelled })
+            last.value = ExportDone(out, "application/zip", "Project archive · ${fmtBytes(out.length())} · originals + transforms" + if (includeResult) " + result" else "")
+            "Project archive ready (${fmtBytes(out.length())})"
+        })
+    }
+
+    fun share(context: Context, e: ExportDone) {
+        val uri = FileProvider.getUriForFile(context, "com.detailedcapture.app.files", e.file)
+        val send = Intent(Intent.ACTION_SEND).setType(e.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri(e.file.name, uri)
+        context.startActivity(Intent.createChooser(send, "Share ${e.file.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun copyTo(context: Context, e: ExportDone, dest: Uri) {
+        context.contentResolver.openOutputStream(dest)?.use { out -> e.file.inputStream().use { it.copyTo(out, 1 shl 16) } }
+            ?: throw UserFacingException("Could not write to the chosen location.")
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Export.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/FrameScreen.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+fun frameSource(p: Project, f: Frame): RegionTileSource = RegionTileSource(p.file(f.working ?: f.file), if (f.working != null) 1 else f.orientation)
+
+fun DrawScope.drawMarker(at: Offset, label: String?, color: Color) {
+    drawCircle(Color.Black.copy(alpha = 0.6f), 15f, at)
+    drawCircle(color, 13f, at, style = Stroke(3.5f))
+    drawLine(color, Offset(at.x - 7f, at.y), Offset(at.x + 7f, at.y), 2.5f)
+    drawLine(color, Offset(at.x, at.y - 7f), Offset(at.x, at.y + 7f), 2.5f)
+    if (label != null) drawIntoCanvas {
+        val paint = android.graphics.Paint().apply { this.color = android.graphics.Color.WHITE; textSize = 30f; isAntiAlias = true; setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK); isFakeBoldText = true }
+        it.nativeCanvas.drawText(label, at.x + 18f, at.y - 14f, paint)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FrameScreen(nav: Nav, s: Screen.FrameS) {
+    var tick by remember { mutableIntStateOf(0) }
+    val p = rememberProject(s.dir, tick) ?: run { Box(Modifier.fillMaxSize().background(Palette.bg)); return }
+    val f = p.frame(s.id) ?: run { LaunchedEffect(Unit) { nav.pop() }; return }
+    val scope = rememberCoroutineScope()
+    val source = remember(f.id) { frameSource(p, f) }
+    DisposableEffect(source) { onDispose { source.close() } }
+    val vp = remember(f.id) { ViewportState(f.width.toFloat(), f.height.toFloat()) }
+    LaunchedEffect(vp.viewSize, s.fx) {
+        if (s.fx != null && s.fy != null && vp.viewSize.width > 0) vp.centerOn(Offset(s.fx, s.fy), 1f)  // 100 %: one source pixel per screen pixel
+    }
+    fun update(user: JSONObject, thenPop: Boolean = false) {
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Core.call("frame.update", JSONObject().put("dir", s.dir.absolutePath).put("id", f.id).put("user", user)) } }
+            JobManager.register(s.dir)
+            if (thenPop) nav.pop() else tick++
+        }
+    }
+    val st = f.displayStatus
+    var confirmRemove by remember { mutableStateOf(false) }
+    if (confirmRemove) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmRemove = false },
+        title = { Text("Remove this photo?") },
+        text = { Text("It is taken out of the project and no longer used. The file is kept until the project is deleted, and Undo on the project screen brings it back.") },
+        confirmButton = { TextButton(onClick = { confirmRemove = false; update(JSONObject().put("removed", true), thenPop = true) }, modifier = Modifier.testTag("btn_remove_confirm")) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } })
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(p.labelOf(f.id).substringBefore(" ("), fontWeight = FontWeight.SemiBold)
+                        Text("Original pixels · ${f.width} × ${f.height}" + (if (f.originalName.isNotEmpty()) " · ${f.originalName}" else ""), fontSize = 12.sp, color = Palette.dim, maxLines = 1)
+                    }
+                },
+                navigationIcon = { IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    if (f.role == "closeup") IconButton(onClick = { confirmRemove = true }, modifier = Modifier.testTag("btn_remove")) { Icon(Icons.Default.Delete, "Remove from project") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg),
+            )
+        },
+        containerColor = Palette.bg,
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+                TileViewer(vp, listOf(TileLayer(source)), overlay = { v ->
+                    // regions masked as inconsistent with a flat, static subject
+                    val bits = f.reg.optString("maskBits")
+                    val mw = f.reg.optInt("maskW")
+                    val mh = f.reg.optInt("maskH")
+                    if (bits.length == mw * mh && mw > 0) {
+                        val cw = f.width / mw.toFloat()
+                        val ch = f.height / mh.toFloat()
+                        for (i in bits.indices) if (bits[i] == '1') {
+                            val a = v.toScreen(Offset((i % mw) * cw, (i / mw) * ch))
+                            drawRect(Palette.red.copy(alpha = 0.32f), a, Size(cw * v.scale, ch * v.scale))
+                        }
+                    }
+                    if (s.fx != null && s.fy != null) drawMarker(v.toScreen(Offset(s.fx, s.fy)), null, Palette.teal)
+                })
+                Text("${(vp.scale * 100).toInt()}% of source pixels", Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 12.sp, color = Color.White)
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 330.dp).background(Palette.surface).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp).navigationBarsPadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Pill(statusLabel(st), Palette.status(st), Modifier.testTag("frame_status"))
+                    Spacer(Modifier.width(8.dp))
+                    if (f.role == "closeup" && f.scale > 0) Text("${fmtGain(f.scale)} closer than the overview · ≈${fmtGain(f.effGain)} effective detail", fontSize = 13.sp, color = Palette.dim)
+                }
+                val msgs = f.messages
+                if (st == "unprocessed") Text("Waiting to be checked against the overview.", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                if (st == "accepted" && msgs.isEmpty()) Text("Aligned, verified against the overview and adding detail.", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                if (st == "excluded") Text("You excluded this photo. It is kept in the project and can be included again.", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                msgs.forEach { Text("• $it", fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp)) }
+                if (f.role == "closeup") {
+                    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (f.included) OutlinedButton(onClick = { update(JSONObject().put("included", false)) }, modifier = Modifier.testTag("btn_exclude")) { Text("Exclude") }
+                        else FilledTonalButton(onClick = { update(JSONObject().put("included", true)) }, modifier = Modifier.testTag("btn_include")) { Text("Include again") }
+                        if (f.status == "uncertain" && f.reg.has("H") && !f.user.optBoolean("forceAccept"))
+                            OutlinedButton(onClick = { update(JSONObject().put("forceAccept", true)) }) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(4.dp)); Text("Use anyway") }
+                        if (f.user.optBoolean("forceAccept")) OutlinedButton(onClick = { update(JSONObject().put("forceAccept", false)) }) { Icon(Icons.AutoMirrored.Filled.Undo, null); Spacer(Modifier.width(4.dp)); Text("Stop forcing") }
+                        FilledTonalButton(onClick = { nav.push(Screen.Manual(s.dir, f.id)) }, modifier = Modifier.testTag("btn_manual")) { Text(if (f.manualPoints.length() >= 4) "Edit reference points" else "Place manually") }
+                    }
+                }
+                SectionLabel("Checks")
+                val r = f.reg
+                val q = f.quality
+                val rows = buildList {
+                    if (f.role == "closeup") {
+                        add("Reliable matches" to "${r.optInt("nInliers")} (${r.optString("via", "—")})")
+                        if (r.has("zncc") && r.optDouble("zncc", -1.0) >= 0) add("Similarity to overview" to "%.2f".format(r.optDouble("zncc")))
+                        if (r.has("pairs")) add("Consistent neighbours" to "${r.optInt("pairs")}" + (if (r.optInt("conflicts") > 0) " (${r.optInt("conflicts")} conflicting)" else ""))
+                        if (r.optDouble("residualPx", 0.0) > 0) add("Alignment residual" to "%.2f px".format(r.optDouble("residualPx")))
+                        if (r.optDouble("maskedFrac", 0.0) > 0) add("Masked area" to "${(r.optDouble("maskedFrac") * 100).toInt()}%")
+                        if (kotlin.math.abs(r.optDouble("k1", 0.0)) > 1e-4) add("Lens distortion k1" to "%.4f".format(r.optDouble("k1")))
+                    }
+                    val sig = q.optDouble("sharpSigma", -1.0)
+                    add("Sharpness" to if (sig > 0) "blur ≈ %.1f px".format(sig) + (if (sig > 2.2) " (soft)" else "") else "no texture to measure")
+                    add("Clipped highlights" to "%.1f%%".format(q.optDouble("clipHi") * 100))
+                }
+                rows.forEach { (k, v) -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(k, Modifier.weight(1f), fontSize = 13.sp, color = Palette.dim); Text(v, fontSize = 13.sp) } }
+                SectionLabel("Source")
+                val e = f.meta.optJSONObject("exif") ?: JSONObject()
+                val cam = listOf(e.optString("make"), e.optString("model")).filter { it.isNotEmpty() }.joinToString(" ")
+                val shot = listOfNotNull(
+                    e.optDouble("focalLength", 0.0).takeIf { it > 0 }?.let { "%.1f mm".format(it) },
+                    e.optDouble("fNumber", 0.0).takeIf { it > 0 }?.let { "f/%.1f".format(it) },
+                    e.optDouble("exposureTime", 0.0).takeIf { it > 0 }?.let { if (it < 1) "1/${Math.round(1 / it)} s" else "%.1f s".format(it) },
+                    e.optDouble("iso", 0.0).takeIf { it > 0 }?.let { "ISO ${it.toInt()}" }).joinToString(" · ")
+                Text(listOf(cam, shot, "${f.format.uppercase()} · ${f.meta.optInt("bitDepth", 8)}-bit · ${f.meta.optString("colorSpace")}",
+                    "EXIF orientation ${f.orientation}" + if (f.working != null) " · decoded via device codec (original kept)" else "",
+                    if ((f.j.optJSONArray("sidecars")?.length() ?: 0) > 0) "RAW sidecar stored with the project" else "").filter { it.isNotEmpty() }.joinToString("\n"),
+                    fontSize = 13.sp, color = Palette.dim, lineHeight = 19.sp)
+            }
+        }
+    }
+}
+
+/** Manual correspondence editor: pairs of matching points between the close-up (top) and the overview (bottom). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ManualPointsScreen(nav: Nav, s: Screen.Manual) {
+    val p = rememberProject(s.dir, 0) ?: run { Box(Modifier.fillMaxSize().background(Palette.bg)); return }
+    val f = p.frame(s.id) ?: run { LaunchedEffect(Unit) { nav.pop() }; return }
+    val ov = p.overview ?: return
+    val scope = rememberCoroutineScope()
+    val srcF = remember(f.id) { frameSource(p, f) }
+    val srcO = remember(ov.id) { frameSource(p, ov) }
+    DisposableEffect(Unit) { onDispose { srcF.close(); srcO.close() } }
+    val vpF = remember { ViewportState(f.width.toFloat(), f.height.toFloat()) }
+    val vpO = remember { ViewportState(ov.width.toFloat(), ov.height.toFloat()) }
+    val pairs = remember {
+        mutableStateListOf<FloatArray>().apply {
+            val a = f.manualPoints
+            for (i in 0 until a.length()) a.getJSONObject(i).let { add(floatArrayOf(it.optDouble("fx").toFloat(), it.optDouble("fy").toFloat(), it.optDouble("ox").toFloat(), it.optDouble("oy").toFloat())) }
+        }
+    }
+    var pending by remember { mutableStateOf<Offset?>(null) }
+    fun save() {
+        val arr = JSONArray()
+        pairs.forEach { arr.put(JSONObject().put("fx", it[0]).put("fy", it[1]).put("ox", it[2]).put("oy", it[3])) }
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Core.call("frame.update", JSONObject().put("dir", s.dir.absolutePath).put("id", f.id).put("user", JSONObject().put("manualPoints", arr))) } }
+            JobManager.register(s.dir)
+            nav.pop()
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Column { Text("Reference points", fontWeight = FontWeight.SemiBold); Text("${pairs.size} pair${if (pairs.size == 1) "" else "s"} · at least 4 needed", fontSize = 12.sp, color = Palette.dim) } },
+                navigationIcon = { IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    TextButton(enabled = pairs.isNotEmpty() || pending != null, onClick = { if (pending != null) pending = null else pairs.removeAt(pairs.lastIndex) }) { Text("Undo") }
+                    TextButton(enabled = pairs.size >= 4 || (pairs.isEmpty() && f.manualPoints.length() > 0), onClick = { save() }, modifier = Modifier.testTag("btn_save_points")) { Text(if (pairs.isEmpty()) "Clear" else "Save") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg),
+            )
+        },
+        containerColor = Palette.bg,
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Text(if (pending == null) "1 · Tap a distinctive point in the close-up (top). Pinch to zoom for precision." else "2 · Now tap the same point in the overview (bottom).",
+                Modifier.fillMaxWidth().background(Palette.surfaceHi).padding(12.dp), fontSize = 13.sp)
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+                TileViewer(vpF, listOf(TileLayer(srcF)), Modifier.testTag("manual_frame"), onTap = { c -> if (c.x in 0f..f.width.toFloat() && c.y in 0f..f.height.toFloat()) pending = c }, overlay = { v ->
+                    pairs.forEachIndexed { i, pr -> drawMarker(v.toScreen(Offset(pr[0], pr[1])), "${i + 1}", Palette.teal) }
+                    pending?.let { drawMarker(v.toScreen(it), "${pairs.size + 1}", Palette.amber) }
+                })
+            }
+            Box(Modifier.fillMaxWidth().background(Palette.amber.copy(alpha = if (pending != null) 0.9f else 0.25f)).padding(vertical = 1.5.dp))
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+                TileViewer(vpO, listOf(TileLayer(srcO)), Modifier.testTag("manual_overview"), onTap = { c ->
+                    val pf = pending
+                    if (pf != null && c.x in 0f..ov.width.toFloat() && c.y in 0f..ov.height.toFloat()) {
+                        pairs.add(floatArrayOf(pf.x, pf.y, c.x, c.y)); pending = null
+                    }
+                }, overlay = { v -> pairs.forEachIndexed { i, pr -> drawMarker(v.toScreen(Offset(pr[2], pr[3])), "${i + 1}", Palette.teal) } })
+            }
+            Text("Spread the points over the whole close-up. The app refines your placement automatically when it finds matching detail; otherwise it uses your points as given.",
+                Modifier.fillMaxWidth().background(Palette.surface).padding(12.dp).navigationBarsPadding(), fontSize = 12.sp, color = Palette.dim, lineHeight = 16.sp)
+        }
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/FrameScreen.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/HomeScreen.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun defaultProjectName(): String = "Capture " + SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date())
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(nav: Nav, shared: List<Uri>, clearShared: () -> Unit) {
+    var tick by remember { mutableIntStateOf(0) }
+    val rev by JobManager.revision.collectAsState()
+    val projects by produceState<List<Project>?>(initialValue = null, tick, rev) { value = withContext(Dispatchers.IO) { Repo.list() } }
+    var sheet by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun createFrom(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        busy = "Importing overview…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val p = Repo.create(defaultProjectName())
+                    try {
+                        Repo.importImage(p.dir, uris.first(), "overview")
+                    } catch (e: Exception) {
+                        Repo.delete(p.dir); throw e
+                    }
+                    p
+                }
+            }
+            busy = null
+            r.onSuccess { p ->
+                // any further shared photos become close-ups, processed in the background
+                uris.drop(1).forEach { u -> JobManager.addFrame(p.dir, "Importing photo") { Repo.importImage(p.dir, u, "closeup") } }
+                if (uris.size > 1) JobManager.register(p.dir)
+                nav.push(Screen.ProjectS(p.dir))
+            }.onFailure { snack.showSnackbar(it.message ?: "Import failed") }
+        }
+    }
+
+    val pickOverview = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) createFrom(listOf(uri)) }
+    val pickArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = "Importing project archive…"
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { runCatching { Repo.importArchive(uri) } }
+                busy = null
+                r.onSuccess { tick++; nav.push(Screen.ProjectS(it.dir)) }.onFailure { snack.showSnackbar(it.message ?: "Import failed") }
+            }
+        }
+    }
+    LaunchedEffect(shared) {
+        if (shared.isNotEmpty()) {
+            val u = shared; clearShared(); createFrom(u)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Detailed Capture", fontWeight = FontWeight.SemiBold)
+                        Text("Overview + close-ups → one deeply zoomable image", fontSize = 12.sp, color = Palette.dim)
+                    }
+                },
+                actions = { IconButton(onClick = { nav.push(Screen.About) }) { Icon(Icons.Default.Info, "About and limits") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { sheet = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("New project") }, modifier = Modifier.testTag("new_project"))
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        containerColor = Palette.bg,
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            val list = projects
+            when {
+                list == null -> {}
+                list.isEmpty() -> EmptyHome()
+                else -> LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item { JobBanner(null) }
+                    items(list, key = { it.dir.name }) { p -> ProjectCard(p) { nav.push(Screen.ProjectS(p.dir)) } }
+                }
+            }
+            busy?.let { BusyOverlay(it) }
+        }
+    }
+    if (sheet) {
+        ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Palette.surface) {
+            Column(Modifier.tagRoot().navigationBarsPadding().padding(bottom = 12.dp)) {
+                Text("Start with an overview", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("One photo of the whole flat subject (painting, poster, document, wall). Close-ups are added next.",
+                    Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp), fontSize = 13.sp, color = Palette.dim)
+                SheetItem(Icons.Default.CameraAlt, "Take overview photo", "Use the camera with focus and exposure control") {
+                    sheet = false
+                    scope.launch {
+                        val p = withContext(Dispatchers.IO) { runCatching { Repo.create(defaultProjectName()) } }
+                        p.onSuccess { nav.push(Screen.Camera(it.dir, "overview", deleteIfEmpty = true)) }.onFailure { snack.showSnackbar(it.message ?: "Could not create project") }
+                    }
+                }
+                SheetItem(Icons.Default.PhotoLibrary, "Import overview photo", "Pick an existing photo; the original file is kept unchanged") {
+                    sheet = false
+                    pickOverview.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                SheetItem(Icons.Default.Archive, "Open project archive", "Restore a project exported from this app (.dcap.zip)") {
+                    sheet = false
+                    pickArchive.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) }, supportingContent = { Text(sub, color = Palette.dim, fontSize = 12.sp) },
+        leadingContent = { Icon(icon, null, tint = Palette.teal) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+fun BusyOverlay(text: String) {
+    Box(Modifier.fillMaxSize().clickable(enabled = false) {}.padding(24.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.clip(RoundedCornerShape(16.dp)).then(Modifier).padding(0.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Surface(color = Palette.surfaceHi, shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(text)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHome() {
+    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("No projects yet", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        Text("1. Photograph the whole subject.\n2. Tap an area and add overlapping close-ups.\n3. Watch verified detail fill the map, then fuse and zoom in.",
+            color = Palette.dim, fontSize = 14.sp, lineHeight = 22.sp)
+        Spacer(Modifier.height(10.dp))
+        Text("Works best on flat, static, textured subjects. Close-ups supply the detail — nothing is invented.", color = Palette.dim, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun ProjectCard(p: Project, onClick: () -> Unit) {
+    val ov = p.overview
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).then(Modifier).padding(0.dp)) {
+        androidx.compose.material3.Surface(color = Palette.surface, shape = RoundedCornerShape(18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Thumb(ov?.let { p.file(it.thumb) }, Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val acc = p.count("accepted")
+                    val line = when {
+                        ov == null -> "No overview yet"
+                        p.closeups.isEmpty() -> "Overview ${ov.width} × ${ov.height} · no close-ups yet"
+                        else -> "$acc of ${p.closeups.size} close-ups verified"
+                    }
+                    Text(line, fontSize = 13.sp, color = Palette.dim, maxLines = 1)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val r = p.result
+                        if (r != null) Pill("${r.width} × ${r.height} · ${fmtGain(r.scale)} grid", if (r.stale) Palette.amber else Palette.teal)
+                        if (r?.stale == true) Pill("out of date", Palette.amber)
+                        if (p.job?.optString("type") == "compose" && p.job?.optString("state") in listOf("interrupted", "cancelled", "running") && !JobManager.isBusy(p.dir)) Pill("fusion interrupted", Palette.amber)
+                        if (p.count("uncertain") > 0) Pill("${p.count("uncertain")} uncertain", Palette.amber)
+                        if (p.count("rejected") > 0) Pill("${p.count("rejected")} rejected", Palette.red)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AboutScreen(nav: Nav) {
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("About & limits") }, navigationIcon = { IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg))
+    }, containerColor = Palette.bg) { pad ->
+        Column(Modifier.padding(pad).padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
+            @Composable fun H(t: String) = Text(t, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+            @Composable fun P(t: String) = Text(t, fontSize = 14.sp, color = Palette.text.copy(alpha = 0.86f), lineHeight = 21.sp, modifier = Modifier.padding(bottom = 6.dp))
+            H("What this app does")
+            P("It registers close-up photographs onto an overview photograph of the same flat subject and composites them into one large image. Every output pixel comes from one of your photographs. There is no generative enhancement, no AI upscaling and no added sharpening: where no verified close-up exists, the result shows the enlarged overview and labels it as lower detail.")
+            H("How to capture")
+            P("• Overview: whole subject, square-on, even light, sharp.\n• Close-ups: move closer (about 2–4× is ideal per step), keep the phone roughly parallel to the surface, overlap neighbouring shots by about a third.\n• If a very close shot is rejected, add an intermediate shot from in-between: matching across more than ~4–5× scale difference in one step is unreliable.\n• Lock focus/exposure for consistent colour. Avoid your own shadow and reflections.")
+            H("What it cannot do")
+            P("• 3-D objects: a planar model cannot represent parallax or occlusion. Frames whose geometry disagrees with a flat surface are masked or rejected, with an explanation.\n• Repeating patterns and blank areas: when several positions fit equally well the frame is marked uncertain rather than guessed. Use an intermediate frame with a unique landmark or place it manually with reference points.\n• Glass, gloss, transparencies, changing light, moving subjects: reflections and changes differ between shots; affected regions are masked or flagged.\n• Lost information: blur, clipped highlights and noise cannot be recovered by combining photos.")
+            H("Reading the numbers")
+            P("Output pixel dimensions are not detail. The app reports an estimate of genuine detail separately, from how densely each accepted close-up samples the subject and how sharp it measured. The coverage map shows that estimate, not the number of photos.")
+            H("Measurement")
+            P("Visual detail is not certified measurement accuracy. Distances are shown in pixels unless you provide a reference length on the same flat plane; calibrated values are estimates with a stated uncertainty and assume a square-on, distortion-free overview.")
+            H("Formats")
+            P("Sources: JPEG and PNG natively; HEIC/WebP/TIFF/DNG through the device decoder (a lossless working copy is made, the original is kept). Processing and export are 8 bits per channel in the overview's colour space (sRGB or Display P3 profile passed through).\nExport: PNG and TIFF (lossless, streamed, any size; BigTIFF above 4 GB), JPEG (max 65,535 px per side), Deep Zoom tile package with offline viewer for very large results, and project archives.")
+            H("Privacy")
+            P("Everything runs on this device. No account, no network access, no uploads.")
+            H("Open-source components")
+            P("OpenCV 4.12.0 (Apache-2.0) incl. libjpeg-turbo, libpng, libtiff, libwebp, zlib; nlohmann/json 3.12.0 (MIT); AndroidX, Jetpack Compose, CameraX, Kotlin (Apache-2.0). Full license texts ship with the source distribution (LICENSES.md).")
+            Spacer(Modifier.height(32.dp))
+            Text("Detailed Capture 1.0.0", color = Palette.dim, fontSize = 12.sp)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/HomeScreen.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Jobs.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.LinkedBlockingDeque
+import kotlin.concurrent.thread
+
+class DcApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Repo.appContext = this
+        // bound CPU / memory use of heavy jobs to what the device can sustain
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val totalMB = (mi.totalMem / (1024 * 1024)).toInt()
+        Core.memMB = when {
+            totalMB >= 7000 -> 900
+            totalMB >= 5000 -> 640
+            totalMB >= 3000 -> 420
+            else -> 256
+        }
+        val cores = Runtime.getRuntime().availableProcessors()
+        Core.threads = when {
+            totalMB < 3000 -> 1
+            cores >= 8 -> 3
+            cores >= 4 -> 2
+            else -> 1
+        }
+        JobManager.start(this)
+    }
+}
+
+/** A unit of long-running work executed off the UI thread, one at a time, under a foreground service. */
+class Job(val type: String, val projectDir: File, val title: String, val work: (job: Job) -> String?) {
+    val token: Long = Core.newToken()
+    @Volatile var cancelled = false
+    @Volatile var manualProgress: Core.Progress? = null
+}
+
+data class JobState(val type: String, val projectDir: File, val title: String, val stage: String, val fraction: Double, val detail: String, val queued: Int)
+data class JobEvent(val type: String, val projectDir: File, val ok: Boolean, val cancelled: Boolean, val message: String?)
+
+object JobManager {
+    val state = MutableStateFlow<JobState?>(null)
+    val events = MutableSharedFlow<JobEvent>(extraBufferCapacity = 32)
+    /** bumped whenever a job changed project data */
+    val revision = MutableStateFlow(0)
+
+    private val queue = LinkedBlockingDeque<Job>()
+    @Volatile private var current: Job? = null
+    private lateinit var app: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    fun start(context: Context) {
+        app = context.applicationContext
+        thread(name = "dc-jobs", isDaemon = true) {
+            while (true) {
+                val job = queue.take()
+                current = job
+                runJob(job)
+                current = null
+                if (queue.isEmpty()) {
+                    state.value = null
+                    app.stopService(Intent(app, ProcessingService::class.java))
+                }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                current?.let { j ->
+                    val p = j.manualProgress ?: Core.progress(j.token)
+                    state.value = JobState(j.type, j.projectDir, j.title, p?.stage ?: j.title, p?.fraction ?: 0.0, p?.detail ?: "", queue.size)
+                }
+                delay(200)
+            }
+        }
+    }
+
+    private fun runJob(job: Job) {
+        state.value = JobState(job.type, job.projectDir, job.title, job.title, 0.0, "", queue.size)
+        val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "detailedcapture:job").apply { acquire(60 * 60 * 1000L) }
+        try {
+            if (job.cancelled) throw Core.CoreException("cancelled", "Cancelled.")
+            val msg = job.work(job)
+            revision.value++
+            events.tryEmit(JobEvent(job.type, job.projectDir, true, false, msg))
+        } catch (e: Core.CoreException) {
+            revision.value++
+            events.tryEmit(JobEvent(job.type, job.projectDir, false, e.code == "cancelled", e.message))
+        } catch (e: UserFacingException) {
+            revision.value++
+            events.tryEmit(JobEvent(job.type, job.projectDir, false, job.cancelled, e.message))
+        } catch (e: Throwable) {
+            revision.value++
+            events.tryEmit(JobEvent(job.type, job.projectDir, false, false, "Unexpected error: ${e.message}"))
+        } finally {
+            runCatching { wl.release() }
+        }
+    }
+
+    fun enqueue(job: Job) {
+        // coalesce registration requests for the same project that have not started yet
+        if (job.type == "register" && queue.any { it.type == "register" && it.projectDir == job.projectDir }) return
+        queue.put(job)
+        state.value = state.value?.copy(queued = queue.size) ?: JobState(job.type, job.projectDir, job.title, "Queued", 0.0, "", queue.size)
+        ContextCompat.startForegroundService(app, Intent(app, ProcessingService::class.java))
+    }
+
+    fun cancelCurrent() {
+        current?.let {
+            it.cancelled = true
+            Core.cancel(it.token)
+        }
+    }
+
+    fun cancelAll(projectDir: File? = null) {
+        queue.removeAll { projectDir == null || it.projectDir == projectDir }
+        current?.let { if (projectDir == null || it.projectDir == projectDir) cancelCurrent() }
+    }
+
+    fun isBusy(projectDir: File): Boolean = current?.projectDir == projectDir || queue.any { it.projectDir == projectDir }
+
+    // ---- job factories ------------------------------------------------------------------------------
+    fun register(dir: File, full: Boolean = false) = enqueue(Job("register", dir, "Checking close-ups") { job ->
+        Core.call("register", JSONObject().put("dir", dir.absolutePath).put("full", full), job.token)
+        Core.call("coverage", JSONObject().put("dir", dir.absolutePath))
+        null
+    })
+
+    fun compose(dir: File) = enqueue(Job("compose", dir, "Fusing detail") { job ->
+        Core.call("register", JSONObject().put("dir", dir.absolutePath), job.token)
+        val r = Core.call("compose", JSONObject().put("dir", dir.absolutePath), job.token)
+        "Fused ${r.optInt("width")} × ${r.optInt("height")} px"
+    })
+
+    fun addFrame(dir: File, title: String, work: () -> Unit) = enqueue(Job("add", dir, title) { work(); null })
+}
+
+/** Keeps processing alive while the app is in the background and shows real progress with a cancel action. */
+class ProcessingService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            JobManager.cancelCurrent()
+            return START_NOT_STICKY
+        }
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Processing", NotificationManager.IMPORTANCE_LOW))
+        val n = build(JobManager.state.value)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NOTIF_ID, n)
+        scope.launch {
+            JobManager.state.collect { st ->
+                if (st != null) runCatching { nm.notify(NOTIF_ID, build(st)) }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun build(st: JobState?): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val cancel = PendingIntent.getService(this, 1, Intent(this, ProcessingService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(st?.title ?: "Detailed Capture")
+            .setContentText(st?.let { "${it.stage} ${(it.fraction * 100).toInt()}%" } ?: "Working…")
+            .setProgress(100, ((st?.fraction ?: 0.0) * 100).toInt(), st == null)
+            .setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(0, "Cancel", cancel)
+            .build()
+    }
+
+    override fun onDestroy() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CHANNEL = "processing"
+        const val NOTIF_ID = 42
+        const val ACTION_CANCEL = "com.detailedcapture.app.CANCEL"
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Jobs.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/MainActivity.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+// ---------------------------------------------------------------------------------------------- theme
+object Palette {
+    val bg = Color(0xFF0E1114)
+    val surface = Color(0xFF161B20)
+    val surfaceHi = Color(0xFF1F262D)
+    val teal = Color(0xFF3DDBB4)
+    val amber = Color(0xFFFFB84D)
+    val red = Color(0xFFFF6B6B)
+    val blue = Color(0xFF6CB6FF)
+    val text = Color(0xFFE8EAED)
+    val dim = Color(0xFF9AA4AE)
+    fun status(s: String) = when (s) {
+        "accepted" -> teal
+        "uncertain" -> amber
+        "rejected" -> red
+        "excluded" -> dim
+        else -> blue
+    }
+}
+
+private val scheme = darkColorScheme(
+    primary = Palette.teal, onPrimary = Color(0xFF00382C), primaryContainer = Color(0xFF0F4A3D), onPrimaryContainer = Color(0xFFB9F6E4),
+    secondary = Palette.amber, onSecondary = Color(0xFF442B00), secondaryContainer = Color(0xFF4A3410), onSecondaryContainer = Color(0xFFFFDDB0),
+    tertiary = Palette.blue, background = Palette.bg, onBackground = Palette.text, surface = Palette.surface, onSurface = Palette.text,
+    surfaceVariant = Palette.surfaceHi, onSurfaceVariant = Palette.dim, error = Palette.red, outline = Color(0xFF3A444E),
+    surfaceContainer = Palette.surface, surfaceContainerHigh = Palette.surfaceHi, surfaceContainerLow = Color(0xFF12161A),
+    surfaceContainerHighest = Color(0xFF28313A), surfaceContainerLowest = Palette.bg,
+)
+
+@Composable
+fun DcTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
+
+// ---------------------------------------------------------------------------------------------- nav
+sealed interface Screen {
+    data object Home : Screen
+    data object About : Screen
+    data class ProjectS(val dir: File) : Screen
+    data class Camera(val dir: File, val role: String, val hint: JSONObject? = null, val deleteIfEmpty: Boolean = false) : Screen
+    data class FrameS(val dir: File, val id: String, val fx: Float? = null, val fy: Float? = null) : Screen
+    data class Manual(val dir: File, val id: String) : Screen
+    data class Viewer(val dir: File) : Screen
+}
+
+class Nav {
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    val current: Screen get() = stack.last()
+    fun push(s: Screen) { stack.add(s) }
+    fun replace(s: Screen) { stack[stack.lastIndex] = s }
+    fun pop(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
+}
+
+class MainActivity : ComponentActivity() {
+    private val shared = mutableStateOf<List<Uri>>(emptyList())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        setContent {
+            DcTheme {
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
+                    val nav = remember { Nav() }
+                    BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
+                    when (val s = nav.current) {
+                        is Screen.Home -> HomeScreen(nav, shared.value) { shared.value = emptyList() }
+                        is Screen.About -> AboutScreen(nav)
+                        is Screen.ProjectS -> ProjectScreen(nav, s.dir)
+                        is Screen.Camera -> CameraScreen(nav, s)
+                        is Screen.FrameS -> FrameScreen(nav, s)
+                        is Screen.Manual -> ManualPointsScreen(nav, s)
+                        is Screen.Viewer -> ViewerScreen(nav, s.dir)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) shared.value = uris
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- shared UI
+/** Loads the project off the main thread and reloads whenever a job finishes or [tick] changes. */
+@Composable
+fun rememberProject(dir: File, tick: Int, recover: Boolean = false): Project? {
+    val rev by JobManager.revision.collectAsState()
+    val state = produceState<Project?>(initialValue = null, dir, tick, rev) {
+        value = withContext(Dispatchers.IO) { runCatching { Repo.load(dir, recover) }.getOrNull() }
+    }
+    return state.value
+}
+
+@Composable
+fun Thumb(file: File?, modifier: Modifier = Modifier, key: Any? = null) {
+    val bmp by produceState<Bitmap?>(initialValue = null, file?.absolutePath, file?.lastModified(), key) {
+        value = withContext(Dispatchers.IO) { file?.takeIf { it.exists() }?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() } }
+    }
+    Box(modifier.background(Palette.surfaceHi)) {
+        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+@Composable
+fun StatusDot(status: String, modifier: Modifier = Modifier) {
+    Box(modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.status(status)))
+}
+
+@Composable
+fun Pill(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(text, modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Real progress of the running job for this project, with cancel. */
+@Composable
+fun JobBanner(dir: File?, modifier: Modifier = Modifier) {
+    val st by JobManager.state.collectAsState()
+    val s = st ?: return
+    if (dir != null && s.projectDir != dir) return
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surfaceHi).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.stage.ifEmpty { s.title }, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOfNotNull(s.detail.takeIf { it.isNotEmpty() }, if (s.queued > 0) "${s.queued} more queued" else null).joinToString(" · ")
+                if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = Palette.dim, maxLines = 1)
+            }
+            Text("${(s.fraction * 100).toInt()}%", fontSize = 13.sp, color = Palette.dim)
+            TextButton(onClick = { JobManager.cancelAll(s.projectDir) }) { Text("Cancel") }
+        }
+        LinearProgressIndicator(progress = { s.fraction.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    }
+}
+
+/** Exposes Compose test tags as resource ids inside separate windows (dialogs, bottom sheets) too. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.tagRoot(): Modifier = this.semantics { testTagsAsResourceId = true }
+
+@Composable
+fun SectionLabel(text: String) = Text(text.uppercase(), fontSize = 11.sp, color = Palette.dim, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+
+fun fmtMP(mp: Double): String = if (mp >= 100) "%.0f MP".format(mp) else "%.1f MP".format(mp)
+fun fmtGain(g: Double): String = "%.1f×".format(g)
+fun fmtBytes(b: Long): String = when {
+    b >= 1L shl 30 -> "%.2f GB".format(b / (1L shl 30).toDouble())
+    b >= 1L shl 20 -> "%.1f MB".format(b / (1L shl 20).toDouble())
+    else -> "%d KB".format(b / 1024)
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/MainActivity.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Model.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.graphics.PointF
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+class Frame(val j: JSONObject) {
+    val id: String get() = j.optString("id")
+    val role: String get() = j.optString("role")
+    val file: String get() = j.optString("file")
+    val working: String? get() = if (j.has("working") && !j.isNull("working")) j.optString("working") else null
+    val thumb: String get() = j.optString("thumb")
+    val meta: JSONObject get() = j.optJSONObject("meta") ?: JSONObject()
+    val width: Int get() = meta.optInt("width")
+    val height: Int get() = meta.optInt("height")
+    val orientation: Int get() = meta.optInt("orientation", 1)
+    val format: String get() = meta.optString("format")
+    val reg: JSONObject get() = j.optJSONObject("reg") ?: JSONObject()
+    val user: JSONObject get() = j.optJSONObject("user") ?: JSONObject()
+    val quality: JSONObject get() = j.optJSONObject("quality") ?: JSONObject()
+    val status: String get() = reg.optString("status", "unprocessed")
+    val reasons: List<String> get() = reg.optJSONArray("reasons").strings()
+    val warnings: List<String> get() = reg.optJSONArray("warnings").strings() + j.optJSONArray("warnings").strings().filter { it !in reg.optJSONArray("warnings").strings() }
+    val messages: List<String> get() = reg.optJSONArray("messages").strings()
+    val included: Boolean get() = user.optBoolean("included", true)
+    val removed: Boolean get() = user.optBoolean("removed", false)
+    val scale: Double get() = reg.optDouble("scale", 0.0)
+    val effGain: Double get() = reg.optDouble("effGain", 0.0)
+    val originalName: String get() = j.optString("originalName")
+    val hasPosition: Boolean get() = reg.has("footprint")
+    val footprint: List<PointF>
+        get() {
+            val a = reg.optJSONArray("footprint") ?: return emptyList()
+            return (0 until a.length()).map { val p = a.getJSONArray(it); PointF(p.getDouble(0).toFloat(), p.getDouble(1).toFloat()) }
+        }
+    val manualPoints: JSONArray get() = user.optJSONArray("manualPoints") ?: JSONArray()
+
+    /** Status as shown to the user (exclusion by the user wins over the automatic verdict). */
+    val displayStatus: String get() = if (!included) "excluded" else status
+}
+
+class ResultInfo(val j: JSONObject) {
+    val runId: String get() = j.optString("runId")
+    val width: Int get() = j.optInt("width")
+    val height: Int get() = j.optInt("height")
+    val scale: Double get() = j.optDouble("scale", 1.0)
+    val stale: Boolean get() = j.optBoolean("stale", false)
+    val stats: JSONObject get() = j.optJSONObject("stats") ?: JSONObject()
+    val maxLevel: Int get() = j.optInt("maxLevel")
+}
+
+class Project(val dir: File, val j: JSONObject) {
+    val name: String get() = j.optString("name", "Untitled")
+    val frames: List<Frame> by lazy { j.optJSONArray("frames").objects().map { Frame(it) } }
+    val overview: Frame? get() = frames.firstOrNull { it.role == "overview" }
+    val closeups: List<Frame> get() = frames.filter { it.role == "closeup" && !it.removed }
+    val removedCount: Int get() = frames.count { it.role == "closeup" && it.removed }
+    val result: ResultInfo? get() = j.optJSONObject("result")?.let { ResultInfo(it) }
+    val edits: JSONObject get() = j.optJSONObject("edits") ?: JSONObject()
+    val settings: JSONObject get() = j.optJSONObject("settings") ?: JSONObject()
+    val calibration: JSONObject? get() = j.optJSONObject("calibration")
+    val job: JSONObject? get() = j.optJSONObject("job")
+    val canUndo: Boolean get() = (j.optJSONArray("undo")?.length() ?: 0) > 0
+    val canRedo: Boolean get() = (j.optJSONArray("redo")?.length() ?: 0) > 0
+    val registration: JSONObject? get() = j.optJSONObject("registration")
+    fun frame(id: String): Frame? = frames.firstOrNull { it.id == id }
+
+    /** Human-readable name of a photo: its position in the project plus the original file name when known. */
+    fun labelOf(id: String): String {
+        val f = frame(id) ?: return id
+        if (f.role == "overview") return "Overview"
+        val n = frames.filter { it.role == "closeup" }.indexOfFirst { it.id == id } + 1
+        return "Close-up $n" + if (f.originalName.isNotEmpty()) " (${f.originalName})" else ""
+    }
+    fun file(rel: String): File = File(dir, rel)
+    fun count(status: String) = closeups.count { it.displayStatus == status }
+    val resultDir: File? get() = result?.let { File(dir, "results/${it.runId}") }
+}
+
+/** Plain-language labels for statuses. */
+fun statusLabel(s: String) = when (s) {
+    "accepted" -> "Verified"
+    "rejected" -> "Rejected"
+    "uncertain" -> "Uncertain"
+    "excluded" -> "Excluded"
+    "anchor" -> "Overview"
+    else -> "Not processed yet"
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Model.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/ProjectScreen.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoAwesomeMosaic
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+/** Colourises the core's detail-gain raster (8-bit, gain * 32) into a translucent overlay. */
+fun colorizeCoverage(file: File): Bitmap? {
+    val src = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+    val w = src.width
+    val h = src.height
+    val px = IntArray(w * h)
+    src.getPixels(px, 0, w, 0, 0, w, h)
+    for (i in px.indices) {
+        val g = (px[i] and 0xFF) / 32f
+        px[i] = when {
+            g < 1.5f -> 0x00000000
+            g < 2.0f -> 0x383DDBB4
+            g < 3.0f -> 0x4C3DDBB4
+            g < 4.0f -> 0x6030E0A0
+            else -> 0x7828F08C
+        }
+    }
+    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+}
+
+fun overviewSource(p: Project): RegionTileSource? {
+    val ov = p.overview ?: return null
+    val f = p.file(ov.working ?: ov.file)
+    return RegionTileSource(f, if (ov.working != null) 1 else ov.orientation)
+}
+
+fun DrawScope.drawFootprint(vp: ViewportState, pts: List<android.graphics.PointF>, color: Color, fill: Boolean, width: Float, dashed: Boolean = false) {
+    if (pts.size < 3) return
+    val path = Path()
+    pts.forEachIndexed { i, p ->
+        val s = vp.toScreen(Offset(p.x, p.y))
+        if (i == 0) path.moveTo(s.x, s.y) else path.lineTo(s.x, s.y)
+    }
+    path.close()
+    if (fill) drawPath(path, color.copy(alpha = 0.10f))
+    drawPath(path, color, style = Stroke(width, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(14f, 10f)) else null))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectScreen(nav: Nav, dir: File) {
+    var tick by remember { mutableIntStateOf(0) }
+    var recovered by remember { mutableStateOf(false) }
+    val project = rememberProject(dir, tick, recover = !recovered && !JobManager.isBusy(dir))
+    LaunchedEffect(project != null) { if (project != null) recovered = true }
+    val rev by JobManager.revision.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var showDetail by remember { mutableStateOf(true) }
+    var target by remember { mutableStateOf<Rect?>(null) }
+    var selected by remember { mutableStateOf<String?>(null) }
+
+    val coverage by produceState<JSONObject?>(initialValue = null, dir, rev, tick, project?.overview?.id) {
+        value = withContext(Dispatchers.IO) {
+            if (project?.overview == null) null else runCatching { Core.call("coverage", JSONObject().put("dir", dir.absolutePath)) }.getOrNull()
+        }
+    }
+    val covBitmap by produceState<Bitmap?>(initialValue = null, coverage) {
+        value = withContext(Dispatchers.IO) { coverage?.optString("map")?.takeIf { it.isNotEmpty() }?.let { colorizeCoverage(File(dir, it)) } }
+    }
+    LaunchedEffect(Unit) {
+        JobManager.events.collect { e ->
+            if (e.projectDir == dir) {
+                if (!e.ok && !e.cancelled) snack.showSnackbar(e.message ?: "Something went wrong")
+                else if (e.cancelled) snack.showSnackbar("Cancelled. Nothing was lost; the previous result is intact.")
+                else if (e.type == "export" && e.message != null) snack.showSnackbar(e.message)
+            }
+        }
+    }
+    val pickCloseups = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(60)) { uris ->
+        if (uris.isNotEmpty()) {
+            val hint = target?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
+            uris.forEach { u -> JobManager.addFrame(dir, "Importing photo") { Repo.importImage(dir, u, "closeup", hint) } }
+            JobManager.register(dir)
+        }
+    }
+    // recovery after a restart: adopt photos that were saved but never registered, and re-check frames whose
+    // registration was interrupted
+    LaunchedEffect(project?.j?.optString("modifiedAt"), rev) {
+        val pr = project ?: return@LaunchedEffect
+        if (pr.overview == null || JobManager.isBusy(dir)) return@LaunchedEffect
+        val pending = withContext(Dispatchers.IO) { Repo.pendingIncoming(dir) }
+        if (pending.isNotEmpty()) {
+            pending.forEach { f -> JobManager.addFrame(dir, "Recovering photo") { Repo.adoptIncoming(dir, f) } }
+            JobManager.register(dir)
+        } else if (pr.count("unprocessed") > 0) JobManager.register(dir)
+    }
+    // Progress notifications are requested in context, the first time a long job is started. Declining is fine:
+    // processing continues, only the notification is hidden.
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun fuse() {
+        val prefs = context.getSharedPreferences("dc", android.content.Context.MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotif", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("askedNotif", true).apply()
+            notif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        JobManager.compose(dir)
+    }
+    val p = project
+    if (p == null) {
+        Box(Modifier.fillMaxSize().background(Palette.bg))
+        return
+    }
+    val ov = p.overview
+    val source = remember(ov?.id) { overviewSource(p) }
+    DisposableEffect(source) { onDispose { source?.close() } }
+    val vp = remember(ov?.id) { ViewportState((ov?.width ?: 1).toFloat(), (ov?.height ?: 1).toFloat()) }
+    val busy = JobManager.state.collectAsState().value?.projectDir == dir
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    IconButton(enabled = p.canUndo, onClick = { scope.launch { withContext(Dispatchers.IO) { Core.call("undo", JSONObject().put("dir", dir.absolutePath)) }; tick++; JobManager.register(dir) } }) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                    IconButton(enabled = p.canRedo, onClick = { scope.launch { withContext(Dispatchers.IO) { Core.call("redo", JSONObject().put("dir", dir.absolutePath)) }; tick++; JobManager.register(dir) } }) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                    IconButton(onClick = { showDetail = !showDetail }) { Icon(Icons.Default.Layers, "Toggle detail map", tint = if (showDetail) Palette.teal else Palette.dim) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; dialog = "rename" })
+                        DropdownMenuItem(text = { Text("Output settings") }, onClick = { menu = false; dialog = "settings" })
+                        DropdownMenuItem(text = { Text("Re-check all close-ups") }, onClick = { menu = false; JobManager.register(dir, full = true) })
+                        DropdownMenuItem(text = { Text("Export project archive") }, onClick = { menu = false; Exports.archive(p, includeResult = false); dialog = "exported" })
+                        DropdownMenuItem(text = { Text("Delete project") }, onClick = { menu = false; dialog = "delete" })
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg),
+            )
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        containerColor = Palette.bg,
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+                if (source != null && ov != null) {
+                    TileViewer(
+                        vp, listOf(TileLayer(source)), Modifier.testTag("capture_map"),
+                        onTap = { c ->
+                            // tap a region: propose a close-up footprint there
+                            val hit = p.closeups.lastOrNull { it.hasPosition && pointInPoly(c, it.footprint) }
+                            if (hit != null && selected != hit.id && target == null) selected = hit.id
+                            else {
+                                selected = null
+                                val sugg = coverage?.optJSONArray("gaps")?.optJSONObject(0)?.optDouble("suggestSize", 0.0) ?: 0.0
+                                val w = (if (sugg > 0) sugg * 1.15 else ov.width / 3.0).toFloat().coerceIn(ov.width / 12f, ov.width / 1.5f)
+                                val h = w * 0.75f
+                                val cx = c.x.coerceIn(0f, ov.width.toFloat())
+                                val cy = c.y.coerceIn(0f, ov.height.toFloat())
+                                target = Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                            }
+                        },
+                        overlay = { v ->
+                            if (showDetail) covBitmap?.let { b ->
+                                val tl = v.toScreen(Offset.Zero)
+                                drawImage(b.asImageBitmap(), IntOffset.Zero, IntSize(b.width, b.height), IntOffset(tl.x.toInt(), tl.y.toInt()),
+                                    IntSize((ov.width * v.scale).toInt(), (ov.height * v.scale).toInt()), filterQuality = FilterQuality.Low)
+                            }
+                            for (f in p.closeups) {
+                                if (!f.hasPosition) continue
+                                val st = f.displayStatus
+                                val sel = f.id == selected
+                                drawFootprint(v, f.footprint, Palette.status(st), fill = sel, width = if (sel) 5f else 2.5f, dashed = st != "accepted")
+                            }
+                            if (showDetail) coverage?.optJSONArray("gaps").objects().take(6).forEachIndexed { i, g ->
+                                val c = v.toScreen(Offset(g.optDouble("cx").toFloat(), g.optDouble("cy").toFloat()))
+                                val r = if (i == 0) 20f else 14f
+                                drawCircle(Color.Black.copy(alpha = 0.55f), r + 3f, c)
+                                drawCircle(Palette.amber, r, c, style = Stroke(3f))
+                                drawLine(Palette.amber, Offset(c.x - r * 0.5f, c.y), Offset(c.x + r * 0.5f, c.y), 3f)
+                                drawLine(Palette.amber, Offset(c.x, c.y - r * 0.5f), Offset(c.x, c.y + r * 0.5f), 3f)
+                            }
+                            target?.let { t ->
+                                val a = v.toScreen(t.topLeft)
+                                val b = v.toScreen(t.bottomRight)
+                                drawRect(Color.White.copy(alpha = 0.10f), a, Size(b.x - a.x, b.y - a.y))
+                                drawRect(Color.White, a, Size(b.x - a.x, b.y - a.y), style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))))
+                            }
+                        },
+                    )
+                }
+                // guidance bubble
+                val guide = when {
+                    ov == null -> "This project has no overview yet."
+                    target != null -> "Selected area: photograph it from closer so it fills the frame (dashed box ≈ one close-up). Overlap neighbours by about a third."
+                    p.closeups.isEmpty() -> "Tap an area of the overview, then capture or import close-ups of it."
+                    selected != null -> null
+                    (coverage?.optJSONArray("gaps")?.length() ?: 0) > 0 && p.count("accepted") > 0 -> "Amber + marks the largest low-detail gaps. Tap one to plan the next close-up."
+                    else -> null
+                }
+                if (guide != null) Text(guide, Modifier.align(Alignment.TopCenter).padding(12.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.66f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontSize = 13.sp, color = Color.White, lineHeight = 18.sp)
+                selected?.let { id -> p.frame(id) }?.let { f ->
+                    Row(Modifier.align(Alignment.TopCenter).padding(12.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.72f)).clickable { nav.push(Screen.FrameS(dir, f.id)) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        StatusDot(f.displayStatus); Spacer(Modifier.width(8.dp))
+                        Text("${p.labelOf(f.id).substringBefore(" (")} · ${statusLabel(f.displayStatus)}" + (if (f.scale > 0) " · ${fmtGain(f.scale)} closer" else "") + " — tap for details", fontSize = 13.sp, color = Color.White)
+                    }
+                }
+                if (target != null) TextButton(onClick = { target = null }, Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text("Clear selection") }
+            }
+            // ---- bottom panel -------------------------------------------------------------------------
+            Column(Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 14.dp).padding(top = 10.dp).navigationBarsPadding()) {
+                val st = coverage?.optJSONObject("stats")
+                val acc = p.count("accepted")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        if (st != null && acc > 0) {
+                            Text("${(st.optDouble("coveredFrac") * 100).toInt()}% verified at ≥1.5× detail", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.testTag("coverage_text"))
+                            Text("median ${fmtGain(st.optDouble("medianGainCovered", 1.0))} · up to ${fmtGain(st.optDouble("maxGain", 1.0))} · estimated from accepted footprints and measured sharpness",
+                                fontSize = 12.sp, color = Palette.dim, maxLines = 2, lineHeight = 16.sp)
+                        } else {
+                            Text(if (p.closeups.isEmpty()) "No close-ups yet" else "No verified close-ups yet", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.testTag("coverage_text"))
+                            Text("Coverage counts only close-ups that passed alignment checks.", fontSize = 12.sp, color = Palette.dim)
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("$acc verified", Palette.teal)
+                    if (p.count("uncertain") > 0) Pill("${p.count("uncertain")} uncertain", Palette.amber)
+                    if (p.count("rejected") > 0) Pill("${p.count("rejected")} rejected", Palette.red)
+                    if (p.count("unprocessed") > 0) Pill("${p.count("unprocessed")} waiting", Palette.blue)
+                    if (p.count("excluded") > 0) Pill("${p.count("excluded")} excluded", Palette.dim)
+                }
+                if (p.registration?.optJSONObject("planarity")?.optBoolean("suspect") == true)
+                    Text("Several close-ups disagree with a flat surface (depth, reflections or movement). Those parts are masked and shown from the overview instead. A flat mosaic cannot represent 3-D subjects.",
+                        fontSize = 12.sp, color = Palette.amber, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp).testTag("planarity_warning"))
+                if (p.closeups.isNotEmpty()) LazyRow(Modifier.padding(top = 10.dp).testTag("filmstrip"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(p.closeups, key = { it.id }) { f ->
+                        val st2 = f.displayStatus
+                        Box(Modifier.size(62.dp).clip(RoundedCornerShape(10.dp)).border(BorderStroke(if (f.id == selected) 3.dp else 2.dp, Palette.status(st2)), RoundedCornerShape(10.dp))
+                            .clickable { nav.push(Screen.FrameS(dir, f.id)) }) {
+                            Thumb(p.file(f.thumb), Modifier.fillMaxSize())
+                            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)) { StatusDot(st2) }
+                        }
+                    }
+                }
+                val job = p.job
+                val interrupted = !busy && job != null && job.optString("type") == "compose" && job.optString("state") in listOf("interrupted", "cancelled")
+                if (busy) JobBanner(dir, Modifier.padding(top = 10.dp))
+                else if (interrupted) Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surfaceHi).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (job?.optString("state") == "cancelled") "Fusion was cancelled. Finished tiles are kept." else "Fusion was interrupted. Finished tiles are kept.", Modifier.weight(1f), fontSize = 13.sp)
+                    TextButton(onClick = { fuse() }) { Text("Resume") }
+                }
+                val res = p.result
+                if (res != null && res.stale && !busy) Text("The fused result is out of date (frames or settings changed). Fuse again to update it; the current result stays available until then.",
+                    fontSize = 12.sp, color = Palette.amber, modifier = Modifier.padding(top = 8.dp), lineHeight = 16.sp)
+                Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = {
+                        val hint = target?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
+                        nav.push(Screen.Camera(dir, "closeup", hint))
+                    }, enabled = ov != null, modifier = Modifier.weight(1f).testTag("btn_capture"), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Default.CameraAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Capture", maxLines = 1)
+                    }
+                    FilledTonalButton(onClick = { pickCloseups.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ov != null,
+                        modifier = Modifier.weight(1f).testTag("btn_import"), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Default.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Import", maxLines = 1)
+                    }
+                    if (res != null && !res.stale) Button(onClick = { nav.push(Screen.Viewer(dir)) }, modifier = Modifier.weight(1.1f).testTag("btn_view"), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Default.ZoomIn, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("View", maxLines = 1)
+                    } else Button(onClick = { fuse() }, enabled = !busy && acc > 0, modifier = Modifier.weight(1.1f).testTag("btn_fuse"), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Default.AutoAwesomeMosaic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Fuse", maxLines = 1)
+                    }
+                }
+                if (res != null && res.stale) OutlinedButton(onClick = { nav.push(Screen.Viewer(dir)) }, Modifier.fillMaxWidth().padding(bottom = 10.dp)) { Text("View previous result") }
+            }
+        }
+    }
+
+    when (dialog) {
+        "rename" -> {
+            var name by remember { mutableStateOf(p.name) }
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Rename project") },
+                text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+                confirmButton = { TextButton(onClick = { dialog = null; scope.launch { withContext(Dispatchers.IO) { Core.call("project.rename", JSONObject().put("dir", dir.absolutePath).put("name", name.ifBlank { p.name })) }; tick++ } }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
+        }
+        "settings" -> {
+            var mp by remember { mutableFloatStateOf(p.settings.optDouble("maxOutputMP", 400.0).toFloat()) }
+            var ms by remember { mutableFloatStateOf(p.settings.optDouble("maxScale", 8.0).toFloat()) }
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Output settings") },
+                text = {
+                    Column {
+                        Text("Maximum output size: ${mp.toInt()} MP", fontSize = 14.sp)
+                        Slider(mp, { mp = it }, valueRange = 20f..1000f)
+                        Text("Maximum enlargement of the overview grid: ${"%.1f".format(ms)}×", fontSize = 14.sp)
+                        Slider(ms, { ms = it }, valueRange = 1f..12f)
+                        Text("The output grid follows what the accepted close-ups actually resolve; these are upper bounds. Results are rendered in tiles, so large sizes need storage and time, not RAM. A bigger grid does not add detail.",
+                            fontSize = 12.sp, color = Palette.dim, lineHeight = 16.sp)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { dialog = null; scope.launch { withContext(Dispatchers.IO) { Core.call("project.settings", JSONObject().put("dir", dir.absolutePath).put("settings", JSONObject().put("maxOutputMP", mp.toInt()).put("maxScale", Math.round(ms * 10) / 10.0))) }; tick++ } }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
+        }
+        "delete" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Delete project?") },
+            text = { Text("This permanently deletes the overview, all close-ups and the fused result stored in this app. Exports you saved elsewhere are not affected.") },
+            confirmButton = { TextButton(onClick = { dialog = null; JobManager.cancelAll(dir); scope.launch { withContext(Dispatchers.IO) { Repo.delete(dir) }; nav.pop() } }, colors = ButtonDefaults.textButtonColors(contentColor = Palette.red)) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
+        "exported" -> ExportResultDialog(dir) { dialog = null }
+    }
+}
+
+fun pointInPoly(p: Offset, poly: List<android.graphics.PointF>): Boolean {
+    var inside = false
+    var j = poly.size - 1
+    for (i in poly.indices) {
+        val a = poly[i]
+        val b = poly[j]
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+        j = i
+    }
+    return inside
+}
+
+/** Shows export progress and, when done, native Share / Save-as actions. */
+@Composable
+fun ExportResultDialog(dir: File, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val st by JobManager.state.collectAsState()
+    val done by Exports.last.collectAsState()
+    var note by remember { mutableStateOf<String?>(null) }
+    var start by remember { mutableStateOf(Exports.last.value) }
+    val running = st?.projectDir == dir && st?.type == "export"
+    val fresh = done.takeIf { it != null && it !== start }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri != null && fresh != null) scope.launch {
+            note = withContext(Dispatchers.IO) { runCatching { Exports.copyTo(context, fresh, uri); "Saved." }.getOrElse { it.message ?: "Save failed" } }
+        }
+    }
+    LaunchedEffect(Unit) {
+        JobManager.events.collect { e -> if (e.projectDir == dir && e.type == "export" && !e.ok) note = if (e.cancelled) "Export cancelled." else (e.message ?: "Export failed.") }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (fresh != null) "Export ready" else if (running) "Exporting…" else "Export") },
+        text = {
+            Column(Modifier.tagRoot()) {
+                if (fresh != null) {
+                    Text(fresh.file.name, fontWeight = FontWeight.Medium)
+                    Text(fresh.summary, fontSize = 13.sp, color = Palette.dim, modifier = Modifier.padding(top = 4.dp))
+                } else if (running) JobBanner(dir)
+                else if (note == null) Text("Waiting to start…", color = Palette.dim)
+                note?.let { Text(it, fontSize = 13.sp, color = Palette.amber, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            if (fresh != null) Row(Modifier.tagRoot()) {
+                TextButton(onClick = { save.launch(fresh.file.name) }) { Text("Save as…") }
+                TextButton(onClick = { Exports.share(context, fresh) }, modifier = Modifier.testTag("btn_share")) { Text("Share") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/ProjectScreen.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Repo.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import android.provider.OpenableColumns
+import androidx.exifinterface.media.ExifInterface
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.util.UUID
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+class UserFacingException(message: String) : Exception(message)
+
+/** Project storage: one folder per project in app-specific storage. Originals are stored byte-for-byte. */
+object Repo {
+    lateinit var appContext: Context
+
+    val root: File
+        get() = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "projects").apply { mkdirs() }
+    val exportsDir: File
+        get() = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "exports").apply { mkdirs() }
+
+    fun freeBytes(): Long = try {
+        val s = StatFs(root.absolutePath); s.availableBytes
+    } catch (e: Exception) {
+        Long.MAX_VALUE
+    }
+
+    fun requireSpace(needed: Long, what: String) {
+        val free = freeBytes()
+        if (free < needed + 48L * 1024 * 1024)
+            throw UserFacingException("Not enough free storage to $what (needs about ${needed / 1_000_000 + 48} MB, ${free / 1_000_000} MB free). Free up space and try again; nothing was lost.")
+    }
+
+    fun list(): List<Project> = (root.listFiles() ?: emptyArray())
+        .filter { File(it, "project.json").exists() }
+        .mapNotNull { runCatching { load(it) }.getOrNull() }
+        .sortedByDescending { it.j.optString("modifiedAt") }
+
+    fun load(dir: File, recover: Boolean = false): Project =
+        Project(dir, Core.call("project.load", JSONObject().put("dir", dir.absolutePath).put("recover", recover)))
+
+    fun create(name: String): Project {
+        requireSpace(32L * 1024 * 1024, "create a project")
+        val dir = File(root, "p" + System.currentTimeMillis().toString(36) + UUID.randomUUID().toString().take(4))
+        return Project(dir, Core.call("project.create", JSONObject().put("dir", dir.absolutePath).put("name", name)))
+    }
+
+    fun delete(dir: File) {
+        Core.call("session.drop", JSONObject().put("dir", dir.absolutePath))
+        dir.deleteRecursively()
+    }
+
+    private fun sniff(head: ByteArray, n: Int): String = when {
+        n > 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() -> "jpg"
+        n > 8 && head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte() -> "png"
+        n > 12 && String(head, 0, 4) == "RIFF" && String(head, 8, 4) == "WEBP" -> "webp"
+        n > 12 && String(head, 4, 4) == "ftyp" -> "heic"
+        n > 4 && ((head[0] == 'I'.code.toByte() && head[1] == 'I'.code.toByte()) || (head[0] == 'M'.code.toByte() && head[1] == 'M'.code.toByte())) -> "tif"  // TIFF container (also DNG and most RAW)
+        else -> "bin"
+    }
+
+    private fun displayName(uri: Uri): String {
+        runCatching {
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) return c.getString(0) ?: ""
+            }
+        }
+        return uri.lastPathSegment ?: ""
+    }
+
+    /**
+     * Copies the bytes behind [uri] unchanged into the project and registers the frame with the core.
+     * Formats the core cannot decode itself (HEIC, RAW/DNG, WebP, TIFF) additionally get a lossless PNG working copy
+     * produced by the platform decoder; the original stays untouched next to it.
+     */
+    fun importImage(project: File, uri: Uri, role: String, hint: JSONObject? = null, source: String = "import"): JSONObject {
+        val resolver = appContext.contentResolver
+        val size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
+        requireSpace(if (size > 0) size * 3 else 64L * 1024 * 1024, "import this photo")
+        val name = displayName(uri)
+        val tmp = File(project, "originals/.incoming-" + UUID.randomUUID().toString().take(8))
+        tmp.parentFile?.mkdirs()
+        val head = ByteArray(16)
+        var headN = 0
+        try {
+            (resolver.openInputStream(uri) ?: throw UserFacingException("Could not open that photo.")).use { ins ->
+                FileOutputStream(tmp).use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    var first = true
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        if (first) {
+                            headN = minOf(n, 16); System.arraycopy(buf, 0, head, 0, headN); first = false
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.fd.sync()
+                }
+            }
+        } catch (e: java.io.IOException) {
+            tmp.delete()
+            throw UserFacingException("Could not copy the photo (${e.message ?: "I/O error"}). If storage is full, free up space and retry.")
+        }
+        val ext = sniff(head, headN).let { if (it == "tif" && name.lowercase().endsWith(".dng")) "dng" else it }
+        return registerFile(project, tmp, ext, role, hint, source, name, JSONObject(), JSONArray())
+    }
+
+    /** Registers a file that is already inside the project folder (camera capture or import copy). */
+    fun registerFile(project: File, incoming: File, ext: String, role: String, hint: JSONObject?, source: String, name: String, capture: JSONObject, sidecars: JSONArray): JSONObject {
+        val base = (if (role == "overview") "overview-" else "img-") + System.currentTimeMillis().toString(36) + UUID.randomUUID().toString().take(4)
+        val rel = "originals/$base.$ext"
+        val dst = File(project, rel)
+        if (!incoming.renameTo(dst)) {
+            incoming.copyTo(dst, overwrite = true); incoming.delete()
+        }
+        val args = JSONObject().put("dir", project.absolutePath).put("file", rel).put("role", role).put("source", source)
+            .put("originalName", name).put("capture", capture).put("sidecars", sidecars)
+        if (hint != null) args.put("hint", hint)
+        if (ext != "jpg" && ext != "png") {
+            // platform-decoded lossless working copy; the original bytes stay in originals/
+            val work = "work/$base-dev.png"
+            try {
+                developToPng(dst, File(project, work))
+            } catch (e: Exception) {
+                dst.delete()
+                throw UserFacingException("This file format could not be decoded on this device (${e.message ?: ext}). Supported: JPEG, PNG, HEIC/HEIF, WebP, and RAW/DNG where the device provides a decoder.")
+            }
+            args.put("working", work)
+            args.put("exif", exifJson(dst))
+        }
+        try {
+            return Core.call("frame.add", args)
+        } catch (e: Core.CoreException) {
+            dst.delete()
+            File(project, "work/$base-dev.png").delete()
+            throw UserFacingException(e.message ?: "The photo could not be added.")
+        }
+    }
+
+    private fun developToPng(src: File, dst: File) {
+        val bmp: Bitmap = if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(src)) { d, _, _ ->
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                d.isMutableRequired = false
+            }  // applies EXIF orientation
+        } else {
+            val raw = BitmapFactory.decodeFile(src.absolutePath) ?: throw IllegalStateException("decoder returned nothing")
+            val o = ExifInterface(src.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+            val m = Matrix()
+            when (o) {
+                3 -> m.postRotate(180f); 6 -> m.postRotate(90f); 8 -> m.postRotate(270f)
+                2 -> m.postScale(-1f, 1f); 4 -> m.postScale(1f, -1f)
+            }
+            if (m.isIdentity) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        }
+        val argb = if (bmp.config != Bitmap.Config.ARGB_8888) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
+        dst.parentFile?.mkdirs()
+        FileOutputStream(dst).use { argb.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun exifJson(f: File): JSONObject {
+        val o = JSONObject()
+        runCatching {
+            val e = ExifInterface(f.absolutePath)
+            e.getAttribute(ExifInterface.TAG_MAKE)?.let { o.put("make", it) }
+            e.getAttribute(ExifInterface.TAG_MODEL)?.let { o.put("model", it) }
+            e.getAttribute(ExifInterface.TAG_LENS_MODEL)?.let { o.put("lens", it) }
+            e.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0).takeIf { it > 0 }?.let { o.put("focalLength", it) }
+            e.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 }?.let { o.put("fNumber", it) }
+            e.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let { o.put("exposureTime", it) }
+            e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { o.put("dateTime", it) }
+        }
+        return o
+    }
+
+    /**
+     * Crash / kill recovery: photos that were captured or copied but not yet registered with the project
+     * (the process died in between) are still on disk as originals/.incoming-*. Returns them for re-adoption.
+     */
+    fun pendingIncoming(project: File): List<File> =
+        (File(project, "originals").listFiles() ?: emptyArray())
+            .filter { it.name.startsWith(".incoming-") && it.length() > 0 && System.currentTimeMillis() - it.lastModified() > 15_000 }
+
+    fun adoptIncoming(project: File, f: File) {
+        val head = ByteArray(16)
+        val n = f.inputStream().use { it.read(head) }
+        val ext = sniff(head, n)
+        registerFile(project, f, ext, "closeup", null, "recovered", "", JSONObject(), JSONArray())
+    }
+
+    // ---------------------------------------------------------------------------------------- archives
+    /** Portable project archive: project.json (frames, transforms, edits), all originals, optionally the result. */
+    fun writeArchive(project: Project, out: File, includeResult: Boolean, onProgress: (Double) -> Unit, cancelled: () -> Boolean) {
+        val files = project.dir.walkTopDown().filter { it.isFile }.filter { f ->
+            val rel = f.relativeTo(project.dir).path
+            when {
+                rel.startsWith("results/") && (!includeResult || rel.contains(".tmp/")) -> false
+                rel.endsWith(".feat") || rel.endsWith(".tmp") || rel.contains("/.incoming-") -> false
+                else -> true
+            }
+        }.toList()
+        val total = files.sumOf { it.length() }.coerceAtLeast(1)
+        requireSpace(total + 8L * 1024 * 1024, "write the project archive")
+        var done = 0L
+        val tmp = File(out.path + ".part")
+        try {
+            ZipOutputStream(FileOutputStream(tmp).buffered(1 shl 16)).use { zip ->
+                val buf = ByteArray(1 shl 16)
+                zip.setComment("Detailed Capture project archive v1")
+                for (f in files) {
+                    if (cancelled()) throw UserFacingException("Cancelled.")
+                    val rel = f.relativeTo(project.dir).path
+                    val e = ZipEntry("project/$rel")
+                    val stored = rel.endsWith(".jpg") || rel.endsWith(".png") || rel.endsWith(".heic") || rel.endsWith(".dng")
+                    if (stored) {  // already-compressed data: store, do not deflate
+                        val crc = CRC32()
+                        f.inputStream().use { ins -> while (true) { val n = ins.read(buf); if (n <= 0) break; crc.update(buf, 0, n) } }
+                        e.method = ZipEntry.STORED; e.size = f.length(); e.compressedSize = f.length(); e.crc = crc.value
+                    }
+                    zip.putNextEntry(e)
+                    f.inputStream().use { ins ->
+                        while (true) {
+                            val n = ins.read(buf); if (n <= 0) break
+                            zip.write(buf, 0, n); done += n
+                        }
+                    }
+                    zip.closeEntry()
+                    onProgress(done.toDouble() / total)
+                }
+            }
+            if (!tmp.renameTo(out)) throw UserFacingException("Could not finish writing the archive.")
+        } catch (e: Exception) {
+            tmp.delete(); throw e
+        }
+    }
+
+    fun importArchive(uri: Uri): Project {
+        val dir = File(root, "p" + System.currentTimeMillis().toString(36) + UUID.randomUUID().toString().take(4))
+        val base = dir.canonicalPath + File.separator
+        try {
+            (appContext.contentResolver.openInputStream(uri) ?: throw UserFacingException("Could not open the archive.")).use { ins ->
+                unzipInto(ins, dir, base)
+            }
+            if (!File(dir, "project.json").exists()) throw UserFacingException("This file is not a Detailed Capture project archive.")
+            return load(dir, recover = true)
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            if (e is UserFacingException) throw e
+            throw UserFacingException("The archive could not be imported (${e.message}).")
+        }
+    }
+
+    private fun unzipInto(ins: InputStream, dir: File, base: String) {
+        ZipInputStream(ins.buffered(1 shl 16)).use { zip ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val e = zip.nextEntry ?: break
+                if (e.isDirectory || !e.name.startsWith("project/")) continue
+                val out = File(dir, e.name.removePrefix("project/"))
+                if (!out.canonicalPath.startsWith(base)) throw UserFacingException("The archive contains an unsafe path.")  // zip-slip guard
+                out.parentFile?.mkdirs()
+                if (freeBytes() < 32L * 1024 * 1024) throw UserFacingException("Not enough free storage to import this archive.")
+                FileOutputStream(out).use { o -> while (true) { val n = zip.read(buf); if (n <= 0) break; o.write(buf, 0, n) } }
+            }
+        }
+    }
+
+    /** Zips a directory (tile package) into one file. */
+    fun zipDir(srcDir: File, out: File, onProgress: (Double) -> Unit, cancelled: () -> Boolean) {
+        val files = srcDir.walkTopDown().filter { it.isFile }.toList()
+        val total = files.sumOf { it.length() }.coerceAtLeast(1)
+        requireSpace(total, "write the tile package")
+        var done = 0L
+        val tmp = File(out.path + ".part")
+        try {
+            ZipOutputStream(FileOutputStream(tmp).buffered(1 shl 16)).use { zip ->
+                zip.setLevel(1)
+                val buf = ByteArray(1 shl 16)
+                for (f in files) {
+                    if (cancelled()) throw UserFacingException("Cancelled.")
+                    zip.putNextEntry(ZipEntry(srcDir.name + "/" + f.relativeTo(srcDir).path))
+                    f.inputStream().use { ins -> while (true) { val n = ins.read(buf); if (n <= 0) break; zip.write(buf, 0, n); done += n } }
+                    zip.closeEntry()
+                    onProgress(done.toDouble() / total)
+                }
+            }
+            if (!tmp.renameTo(out)) throw UserFacingException("Could not finish writing the package.")
+        } catch (e: Exception) {
+            tmp.delete(); throw e
+        }
+    }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Repo.kt
+==================================================
+
+==================================================
+FILE PATH: android/app/src/main/java/com/detailedcapture/app/Tiles.kt
+LANGUAGE: Kotlin
+BEGIN SOURCE
+==================================================
+package com.detailedcapture.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Build
+import android.util.LruCache
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** A pyramid of image tiles. Level [maxLevel] is full resolution; every lower level halves the size. */
+interface TileSource {
+    val id: String
+    val width: Int
+    val height: Int
+    val tileSize: Int
+    val maxLevel: Int
+    val minLevel: Int
+    fun levelWidth(l: Int): Int = max(1, ((width.toLong() + (1L shl (maxLevel - l)) - 1) shr (maxLevel - l)).toInt())
+    fun levelHeight(l: Int): Int = max(1, ((height.toLong() + (1L shl (maxLevel - l)) - 1) shr (maxLevel - l)).toInt())
+    fun decode(level: Int, col: Int, row: Int): Bitmap?
+    fun close() {}
+}
+
+private fun log2ceil(v: Int): Int {
+    var l = 0
+    while ((1L shl l) < v) l++
+    return l
+}
+
+/** Deep-Zoom tiles written by the core (results/<run>/tiles/<level>/<col>_<row>.png). */
+class DziTileSource(private val root: File, override val width: Int, override val height: Int, override val tileSize: Int = 512, private val ext: String = "png") : TileSource {
+    override val id = root.absolutePath
+    override val maxLevel = log2ceil(max(width, height))
+    override val minLevel = max(0, maxLevel - log2ceil(ceil(max(width, height) / tileSize.toDouble()).toInt()))
+    override fun decode(level: Int, col: Int, row: Int): Bitmap? {
+        val f = File(root, "$level/${col}_$row.$ext")
+        if (!f.exists()) return null
+        val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
+        return BitmapFactory.decodeFile(f.absolutePath, o)
+    }
+}
+
+/**
+ * Reads tiles straight from an original photo file with [BitmapRegionDecoder]: the pixels shown are the actual
+ * source pixels (down-sampled only by powers of two for lower levels). EXIF orientation is applied here.
+ */
+class RegionTileSource(private val file: File, private val orientation: Int) : TileSource {
+    override val id = file.absolutePath + "#" + file.lastModified()
+    private val decoder: BitmapRegionDecoder? = runCatching {
+        if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(file.absolutePath)
+        else @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(file.absolutePath, false)
+    }.getOrNull()
+    private val sw = decoder?.width ?: 1
+    private val sh = decoder?.height ?: 1
+    private val swap = orientation in 5..8
+    override val width = if (swap) sh else sw
+    override val height = if (swap) sw else sh
+    override val tileSize = 512
+    override val maxLevel = log2ceil(max(width, height))
+    override val minLevel = max(0, maxLevel - log2ceil(ceil(max(width, height) / tileSize.toDouble()).toInt()))
+    val valid: Boolean get() = decoder != null
+
+    override fun decode(level: Int, col: Int, row: Int): Bitmap? {
+        val d = decoder ?: return null
+        val sample = 1 shl (maxLevel - level)
+        val x0 = col * tileSize * sample
+        val y0 = row * tileSize * sample
+        val x1 = min(width, x0 + tileSize * sample)
+        val y1 = min(height, y0 + tileSize * sample)
+        if (x1 <= x0 || y1 <= y0) return null
+        // oriented rect -> stored rect
+        val r = when (orientation) {
+            3, 4 -> Rect(sw - x1, sh - y1, sw - x0, sh - y0)
+            6, 7 -> Rect(y0, sh - x1, y1, sh - x0)
+            8, 5 -> Rect(sw - y1, x0, sw - y0, x1)
+            else -> Rect(x0, y0, x1, y1)
+        }
+        val o = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val raw = synchronized(d) { d.decodeRegion(r, o) } ?: return null
+        val deg = when (orientation) { 3, 4 -> 180f; 6, 7 -> 90f; 8, 5 -> 270f; else -> 0f }
+        if (deg == 0f && orientation != 2) return raw
+        val m = Matrix()
+        if (orientation == 2) m.postScale(-1f, 1f)
+        m.postRotate(deg)
+        val out = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, false)
+        if (out !== raw) raw.recycle()
+        return out
+    }
+
+    override fun close() {
+        runCatching { decoder?.recycle() }
+    }
+}
+
+object TileCache {
+    private val maxBytes = (Runtime.getRuntime().maxMemory() / 4).coerceIn(48L * 1024 * 1024, 256L * 1024 * 1024).toInt()
+    private val cache = object : LruCache<String, Bitmap>(maxBytes) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val missing = ConcurrentHashMap.newKeySet<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
+    val generation = mutableIntStateOf(0)
+
+    fun key(s: TileSource, l: Int, c: Int, r: Int) = "${s.id}|$l|$c|$r"
+    fun peek(s: TileSource, l: Int, c: Int, r: Int): Bitmap? = cache.get(key(s, l, c, r))
+
+    fun request(s: TileSource, l: Int, c: Int, r: Int, stillWanted: () -> Boolean) {
+        val k = key(s, l, c, r)
+        if (missing.contains(k) || !pending.add(k)) return
+        scope.launch {
+            try {
+                if (stillWanted()) {
+                    val b = runCatching { s.decode(l, c, r) }.getOrNull()
+                    if (b != null) {
+                        cache.put(k, b)
+                        generation.intValue++
+                    } else missing.add(k)
+                }
+            } finally {
+                pending.remove(k)
+            }
+        }
+    }
+
+    fun forget(prefix: String) {
+        val snap = cache.snapshot()
+        for (k in snap.keys) if (k.startsWith(prefix)) cache.remove(k)
+        missing.removeIf { it.startsWith(prefix) }
+    }
+}
+
+/** Pan / zoom state of a viewer over a content rectangle (content units are arbitrary, usually pixels). */
+@Stable
+class ViewportState(contentW: Float, contentH: Float) {
+    var contentW by mutableFloatStateOf(contentW)
+    var contentH by mutableFloatStateOf(contentH)
+    var scale by mutableFloatStateOf(0f)        // screen px per content unit
+    var offset by mutableStateOf(Offset.Zero)   // screen position of content origin
+    var viewSize by mutableStateOf(IntSize.Zero)
+    var maxScale = 12f
+
+    val fitScale: Float get() = if (viewSize.width == 0) 1f else min(viewSize.width / contentW, viewSize.height / contentH)
+
+    fun fit(fraction: Float = 0.96f) {
+        if (viewSize.width == 0) return
+        scale = fitScale * fraction
+        offset = Offset((viewSize.width - contentW * scale) / 2f, (viewSize.height - contentH * scale) / 2f)
+    }
+
+    fun toScreen(p: Offset) = Offset(offset.x + p.x * scale, offset.y + p.y * scale)
+    fun toContent(p: Offset) = Offset((p.x - offset.x) / scale, (p.y - offset.y) / scale)
+
+    fun transform(centroid: Offset, pan: Offset, zoom: Float) {
+        val ns = (scale * zoom).coerceIn(fitScale * 0.5f, max(maxScale, fitScale * 2f))
+        val f = ns / scale
+        offset = Offset(centroid.x - (centroid.x - offset.x) * f + pan.x, centroid.y - (centroid.y - offset.y) * f + pan.y)
+        scale = ns
+        clamp()
+    }
+
+    fun centerOn(content: Offset, newScale: Float? = null) {
+        if (newScale != null) scale = newScale.coerceIn(fitScale * 0.5f, max(maxScale, fitScale * 2f))
+        offset = Offset(viewSize.width / 2f - content.x * scale, viewSize.height / 2f - content.y * scale)
+        clamp()
+    }
+
+    private fun clamp() {
+        val w = contentW * scale
+        val h = contentH * scale
+        val mx = viewSize.width * 0.5f
+        val my = viewSize.height * 0.5f
+        offset = Offset(offset.x.coerceIn(mx - w, viewSize.width - mx), offset.y.coerceIn(my - h, viewSize.height - my))
+    }
+}
+
+/** One image layer: tiles of [source] placed into content space by [matrix] (source px -> content units). */
+class TileLayer(val source: TileSource, val matrix: Matrix = Matrix(), val clipFraction: (() -> Float)? = null, val colorFilter: android.graphics.ColorFilter? = null)
+
+interface DragHandler {
+    /** return true to capture this drag (content coordinates) */
+    fun onDown(content: Offset, screenSlop: Float): Boolean
+    fun onMove(content: Offset)
+    fun onUp()
+}
+
+private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+private fun DrawScope.drawLayer(layer: TileLayer, vp: ViewportState) {
+    val src = layer.source
+    val total = Matrix(layer.matrix)
+    total.postScale(vp.scale, vp.scale)
+    total.postTranslate(vp.offset.x, vp.offset.y)
+    val inv = Matrix()
+    if (!total.invert(inv)) return
+    var clipRight = size.width
+    layer.clipFraction?.let { clipRight = size.width * it() }
+    // visible region in source pixels
+    val corners = floatArrayOf(0f, 0f, clipRight, 0f, clipRight, size.height, 0f, size.height)
+    inv.mapPoints(corners)
+    val vx0 = max(0f, minOf(corners[0], corners[2], corners[4], corners[6]))
+    val vy0 = max(0f, minOf(corners[1], corners[3], corners[5], corners[7]))
+    val vx1 = min(src.width.toFloat(), maxOf(corners[0], corners[2], corners[4], corners[6]))
+    val vy1 = min(src.height.toFloat(), maxOf(corners[1], corners[3], corners[5], corners[7]))
+    if (vx1 <= vx0 || vy1 <= vy0) return
+    // screen px per source px (geometric mean of the local scale at the view centre)
+    val v = FloatArray(9).also { total.getValues(it) }
+    val eff = sqrt(kotlin.math.abs(v[0] * v[4] - v[1] * v[3])).coerceAtLeast(1e-6f)
+    val want = (src.maxLevel + ceil(ln(eff.toDouble()) / ln(2.0)).toInt()).coerceIn(src.minLevel, src.maxLevel)
+    tilePaint.isFilterBitmap = eff < 3f   // beyond 300 % show honest pixels instead of smoothing them
+    tilePaint.colorFilter = layer.colorFilter
+    drawIntoCanvas { c ->
+        val nc = c.nativeCanvas
+        nc.save()
+        if (layer.clipFraction != null) nc.clipRect(0f, 0f, clipRight, size.height)
+        nc.concat(total)
+        val dst = RectF()
+        fun drawLevel(l: Int, request: Boolean): Boolean {
+            val f = (1 shl (src.maxLevel - l)).toFloat()
+            val ts = src.tileSize * f
+            val c0 = (vx0 / ts).toInt()
+            val r0 = (vy0 / ts).toInt()
+            val c1 = min(((src.levelWidth(l) - 1) / src.tileSize), (vx1 / ts).toInt())
+            val r1 = min(((src.levelHeight(l) - 1) / src.tileSize), (vy1 / ts).toInt())
+            var all = true
+            val eps = 0.35f / eff
+            for (r in r0..r1) for (cc in c0..c1) {
+                val b = TileCache.peek(src, l, cc, r)
+                if (b != null) {
+                    val x = cc * ts
+                    val y = r * ts
+                    val w = min(ts, src.width - x)
+                    val h = min(ts, src.height - y)
+                    dst.set(x, y, x + w + eps, y + h + eps)
+                    nc.drawBitmap(b, null, dst, tilePaint)
+                } else {
+                    all = false
+                    if (request) TileCache.request(src, l, cc, r) { true }
+                }
+            }
+            return all
+        }
+        drawLevel(src.minLevel, true)
+        // if the wanted level is incomplete, show whatever coarser detail is already cached underneath
+        if (want > src.minLevel) {
+            for (l in max(src.minLevel + 1, want - 3) until want) drawLevel(l, false)
+            drawLevel(want, true)
+        }
+        nc.restore()
+    }
+}
+
+@Composable
+fun TileViewer(
+    state: ViewportState,
+    layers: List<TileLayer>,
+    modifier: Modifier = Modifier,
+    onTap: ((Offset) -> Unit)? = null,
+    onLongPress: ((Offset) -> Unit)? = null,
+    dragHandler: DragHandler? = null,
+    overlay: (DrawScope.(ViewportState) -> Unit)? = null,
+) {
+    val gen by TileCache.generation
+    val slop = LocalViewConfiguration.current.touchSlop
+    val tap by rememberUpdatedState(onTap)
+    val longPress by rememberUpdatedState(onLongPress)
+    val handler by rememberUpdatedState(dragHandler)
+    var lastTap by remember { mutableStateOf(0L to Offset.Zero) }
+    Canvas(
+        modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .then(if (dragHandler != null) Modifier.systemGestureExclusion() else Modifier)  // handles near the screen edge must not trigger "back"
+            .onSizeChanged {
+                val first = state.viewSize.width == 0 || state.scale == 0f
+                state.viewSize = it
+                if (first) state.fit()
+            }
+            .pointerInput(state) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val captured = handler?.onDown(state.toContent(down.position), slop * 2.2f / state.scale) ?: false
+                    var moved = false
+                    var travel = Offset.Zero
+                    var maxPointers = 1
+                    val t0 = down.uptimeMillis
+                    var tUp = t0
+                    var upPos = down.position
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            ev.changes.firstOrNull()?.let { tUp = it.uptimeMillis; upPos = it.position }
+                            break
+                        }
+                        maxPointers = max(maxPointers, pressed.size)
+                        if (captured && pressed.size == 1) {
+                            handler?.onMove(state.toContent(pressed[0].position))
+                            pressed[0].consume()
+                            moved = true
+                        } else {
+                            val zoom = ev.calculateZoom()
+                            val pan = ev.calculatePan()
+                            travel += pan
+                            if (!moved && (travel.getDistance() > slop || kotlin.math.abs(zoom - 1f) > 0.02f)) moved = true
+                            if (moved) {
+                                state.transform(ev.calculateCentroid(useCurrent = false), pan, zoom)
+                                ev.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                    if (captured) handler?.onUp()
+                    else if (!moved && maxPointers == 1) {
+                        val c = state.toContent(upPos)
+                        if (tUp - t0 > 450 && longPress != null) longPress?.invoke(c)
+                        else if (tap != null) tap?.invoke(c)
+                        else {
+                            // double tap zooms in (only when single taps have no meaning on this screen)
+                            if (tUp - lastTap.first < 320 && (upPos - lastTap.second).getDistance() < slop * 3) {
+                                state.transform(upPos, Offset.Zero, if (state.scale < state.maxScale * 0.9f) 2.5f else state.fitScale / state.scale)
+                                lastTap = 0L to Offset.Zero
+                            } else lastTap = tUp to upPos
+                        }
+                    }
+                }
+            }
+    ) {
+        @Suppress("UNUSED_EXPRESSION") gen  // redraw when tiles arrive
+        if (state.scale > 0f) {
+            for (l in layers) drawLayer(l, state)
+            overlay?.invoke(this, state)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { } }
+}
+
+==================================================
+END SOURCE: android/app/src/main/java/com/detailedcapture/app/Tiles.kt
+==================================================
+

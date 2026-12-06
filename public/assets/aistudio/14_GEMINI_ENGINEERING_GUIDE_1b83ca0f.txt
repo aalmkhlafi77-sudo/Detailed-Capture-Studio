@@ -1,0 +1,14 @@
+GEMINI ENGINEERING GUIDE
+
+This package is a source and engineering reference. It is not a runnable web application.
+Read 00_MASTER_INDEX.txt first. Upload 01_ESSENTIAL files in numeric order, then 02_SUPPLEMENTARY when implementing tests and dataset-driven validation. Large numbered groups must be read in PART order. The source path in each section is the authoritative filename; each file appears once, and the index maps source paths to package files.
+
+Study README and architecture, then C++ headers/common core, registration, fusion, tiles/export, Android app, JNI/API, and build/dependencies. Use supplemental tests and recorded evaluations as the behavioral baseline. Keep the separation between the image-processing engine and UI.
+
+Preserve image feature detection, matching, geometric verification, uncertainty/rejection logic, manual placement, fusion source selection, tile processing, provenance maps, measurement uncertainty and export behavior. Do not replace them with visual mocks, generated enhancement, upscaling, generic stitching, or placeholder success states.
+
+Porting path to evaluate: compile the C++ core with Emscripten and required OpenCV/zlib modules; expose a narrow command API to Web Workers; adapt browser file/storage/camera interfaces; implement UI state and error/progress/cancel/resume semantics; compare results on original test and evaluation cases. Treat this as a proposed path, not a completed build.
+
+Re-run the deterministic C++ tests, synthetic ground-truth evaluation, real-image evaluation, output dimensions, accepted/rejected frame decisions, coverage and provenance checks, tile/flat exports, memory use and cancellation/resume tests. Compare numerical results with documented tolerances; investigate differences.
+
+Google AI Studio attachment limits and model context are separate. Upload in stages, ask Gemini to confirm the files and paths it has actually read, and provide missing parts when needed. Do not assume that every uploaded byte is simultaneously in context. Dataset images and the vendored json.hpp dependency are intentionally absent; obtain them separately only when licensing and build requirements demand them.
