@@ -116,6 +116,7 @@ export async function extractOrbFeatures(
   const grayBytes = rgbaToGrayBytes(rgba, origW, origH);
 
   const fullGray = new cv.Mat(origH, origW, cv.CV_8UC1);
+  try {
   fullGray.data.set(grayBytes);
 
   const ws = Math.min(1.0, maxWorkDim / Math.max(1, origW, origH));
@@ -263,6 +264,10 @@ export async function extractOrbFeatures(
     };
   } finally {
     if (!work.isDeleted()) work.delete();
+  }
+  } finally {
+    // fullGray may be the same object as `work`; never delete twice.
+    if (!fullGray.isDeleted()) fullGray.delete();
   }
 }
 
