@@ -2,7 +2,7 @@ node_modules/
 build/
 dist/
 dev-dist/
-coverage/
+/coverage/
 test-results/
 playwright-report/
 .DS_Store
