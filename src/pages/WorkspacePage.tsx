@@ -39,6 +39,8 @@ import { EditorPanel } from '../features/editor/EditorPanel';
 import { ExportDialog } from '../features/export/ExportDialog';
 import { ManualAlignView } from '../features/registration/ManualAlignView';
 import { DeepZoomViewer } from '../features/viewer/DeepZoomViewer';
+import { WORKFLOW_STAGES, WorkflowStageId, determineActiveWorkflowStage } from '../utils/workflowEngine';
+import { GuidedWorkflowBar } from '../components/GuidedWorkflowBar';
 
 export type WorkspaceMode = 'coverage' | 'manual' | 'viewer' | 'compare' | 'sourcemap' | 'edit';
 
@@ -121,6 +123,42 @@ export const WorkspacePage: React.FC<Props> = ({
 }) => {
   const dict = getDict(lang);
   const [mode, setMode] = useState<WorkspaceMode>(project.result ? 'viewer' : 'coverage');
+  const [workflowMode, setWorkflowMode] = useState<'guided' | 'advanced'>('guided');
+  const [activeStage, setActiveStage] = useState<WorkflowStageId>(() => determineActiveWorkflowStage(project));
+
+  useEffect(() => {
+    if (workflowMode === 'guided') {
+      setActiveStage(determineActiveWorkflowStage(project));
+    }
+  }, [project, workflowMode]);
+
+  const handleSelectStage = (stageId: WorkflowStageId) => {
+    setActiveStage(stageId);
+    if (stageId === 'overview' || stageId === 'capture' || stageId === 'register' || stageId === 'coverage') {
+      setMode('coverage');
+    } else if (stageId === 'fuse' || stageId === 'edit') {
+      setMode('viewer');
+    } else if (stageId === 'export') {
+      setExportOpen(true);
+    }
+  };
+
+  const handleNextStage = () => {
+    const metaList = WORKFLOW_STAGES;
+    const currIdx = metaList.findIndex((s) => s.id === activeStage);
+    if (currIdx >= 0 && currIdx < metaList.length - 1) {
+      handleSelectStage(metaList[currIdx + 1].id);
+    }
+  };
+
+  const handlePrevStage = () => {
+    const metaList = WORKFLOW_STAGES;
+    const currIdx = metaList.findIndex((s) => s.id === activeStage);
+    if (currIdx > 0) {
+      handleSelectStage(metaList[currIdx - 1].id);
+    }
+  };
+
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(
     project.frames.find((f) => f.role === 'closeup' && !f.removed)?.id ?? project.frames[0]?.id ?? null
   );
@@ -901,6 +939,17 @@ export const WorkspacePage: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      <GuidedWorkflowBar
+        lang={lang}
+        project={project}
+        activeStage={activeStage}
+        workflowMode={workflowMode}
+        onSelectStage={handleSelectStage}
+        onToggleMode={setWorkflowMode}
+        onNextStage={handleNextStage}
+        onPrevStage={handlePrevStage}
+      />
 
       {/* Warning Banners */}
       {(project.planaritySuspect || project.result?.stale) && (
