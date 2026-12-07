@@ -44,14 +44,14 @@ export const SettingsDialog: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
             {(['general', 'engine', 'licenses'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTab(t)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                   tab === t
                     ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400'
@@ -138,7 +138,7 @@ export const SettingsDialog: React.FC<Props> = ({
 
             <div>
               <label htmlFor="st-fmt" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                {dict.exportAction} (Default Format)
+                {dict.defaultFormatSub}
               </label>
               <select
                 id="st-fmt"
@@ -194,11 +194,15 @@ export const SettingsDialog: React.FC<Props> = ({
 
           <div className="p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-sm">
-              <HardDrive className="w-4 h-4 text-slate-400" />
+              <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />
               <span className="tabular-nums">
-                {storageSummary
-                  ? `${fmtBytes(storageSummary.appBytes)} (${storageSummary.backend})`
-                  : 'Checking storage...'}
+                {storageSummary ? (
+                  <>
+                    <bdi dir="ltr">{fmtBytes(storageSummary.appBytes)}</bdi> (<bdi dir="ltr">{storageSummary.backend}</bdi>)
+                  </>
+                ) : (
+                  dict.checkingStorage
+                )}
               </span>
             </div>
 
@@ -208,7 +212,7 @@ export const SettingsDialog: React.FC<Props> = ({
                 onClick={async () => {
                   const removed = await cleanupOrphanedFiles();
                   await onRefreshStorage();
-                  onToast('info', `Removed ${removed} orphaned file(s).`);
+                  onToast('info', `${dict.cleanedFilesPrefix} ${removed} ${dict.cleanedFilesSuffix}`);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
               >
@@ -219,7 +223,7 @@ export const SettingsDialog: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   void onUpdate({ ...DEFAULT_APP_SETTINGS });
-                  onToast('info', 'Settings restored to defaults.');
+                  onToast('info', dict.defaultsRestoredMsg);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
               >
@@ -235,33 +239,39 @@ export const SettingsDialog: React.FC<Props> = ({
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-5 space-y-3 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">CV Runtime</div>
-              <div className="font-semibold">OpenCV.js WASM (@techstark/opencv-js 5.0) + Web Worker</div>
+              <div className="text-slate-500">{dict.cvRuntimeLabel}</div>
+              <div className="font-semibold" dir="ltr">OpenCV.js WASM (@techstark/opencv-js 5.0) + Web Worker</div>
             </div>
             <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">Feature Pipeline</div>
-              <div className="font-semibold">Multi-level Tiled ORB + USAC_MAGSAC + Guided DLT + ZNCC Dense Gate</div>
+              <div className="text-slate-500">{dict.featurePipelineLabel}</div>
+              <div className="font-semibold" dir="ltr">Multi-level Tiled ORB + USAC_MAGSAC + Guided DLT + ZNCC Dense Gate</div>
             </div>
             <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">Local Storage</div>
-              <div className="font-semibold">{storageSummary?.backend ?? 'Detecting'} + IndexedDB Metadata</div>
+              <div className="text-slate-500">{dict.storageEngineLabel}</div>
+              <div className="font-semibold">
+                <bdi dir="ltr">{storageSummary?.backend ?? (settings.language === 'ar' ? 'جارٍ الكشف' : 'Detecting')}</bdi> + IndexedDB
+              </div>
             </div>
             <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">Native C++ Wasm Build Target</div>
-              <div className="font-semibold font-mono">native/wasm_bridge.cpp · native/CMakeLists.txt</div>
+              <div className="text-slate-500">{dict.nativeTargetLabel}</div>
+              <div className="font-semibold font-mono" dir="ltr">native/wasm_bridge.cpp · native/CMakeLists.txt</div>
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Zero generative AI upscaling or hallucinated texture synthesis is used. Every rendered pixel traces strictly to the overview or a verified close-up frame.
+            {dict.engineHonestyNote}
           </p>
         </section>
       )}
 
       {tab === 'licenses' && (
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-5 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
-          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">Open-Source Attributions</div>
+          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{dict.attributionsHeading}</div>
           <ul className="space-y-1.5 list-disc ps-5">
-            <li>Detailed Capture Core Algorithms — Upstream project attribution preserved in THIRD-PARTY-LICENSES.md</li>
+            <li>
+              {settings.language === 'ar'
+                ? 'خوارزميات نواة التصوير فائق التفاصيل — محفوظة بإسنادها في ملف THIRD-PARTY-LICENSES.md'
+                : 'Detailed Capture Core Algorithms — Upstream project attribution preserved in THIRD-PARTY-LICENSES.md'}
+            </li>
             <li>OpenCV.js (@techstark/opencv-js) — Apache License 2.0</li>
             <li>OpenSeadragon — New BSD License</li>
             <li>JSZip — MIT / GPLv3 Dual License</li>

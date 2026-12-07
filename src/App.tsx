@@ -93,10 +93,10 @@ export default function App() {
       const { overview, closeups } = await generateSampleDataset(true);
       const projId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const frames: FrameRecord[] = [];
-      const ovRes = await ingestFrameFile(projId, overview, 'overview');
+      const ovRes = await ingestFrameFile(projId, overview, 'overview', undefined, settings.language);
       frames.push(ovRes.frame);
       for (const cf of closeups) {
-        const cr = await ingestFrameFile(projId, cf, 'closeup');
+        const cr = await ingestFrameFile(projId, cf, 'closeup', undefined, settings.language);
         frames.push(cr.frame);
       }
 
@@ -229,19 +229,21 @@ export default function App() {
           />
         )}
 
-        <NewProjectDialog
-          open={newDialogOpen}
-          lang={settings.language}
-          appSettings={settings}
-          onClose={() => setNewDialogOpen(false)}
-          onCreated={(proj) => {
-            setNewDialogOpen(false);
-            setActiveProject(proj);
-            setRoute('workspace');
-            void refreshData();
-          }}
-          onError={(msg) => addToast('error', msg)}
-        />
+        {newDialogOpen && (
+          <NewProjectDialog
+            open={newDialogOpen}
+            lang={settings.language}
+            appSettings={settings}
+            onClose={() => setNewDialogOpen(false)}
+            onCreated={(proj) => {
+              setNewDialogOpen(false);
+              setActiveProject(proj);
+              setRoute('workspace');
+              void refreshData();
+            }}
+            onError={(msg) => addToast('error', msg)}
+          />
+        )}
 
         <OfflineIndicator lang={settings.language} />
         <UpdatePromptBanner lang={settings.language} />

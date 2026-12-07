@@ -221,13 +221,13 @@ export const HomePage: React.FC<HomePageProps> = ({
     try {
       const imported = await importProjectArchiveZip(file, controller.signal);
       await onProjectsChanged();
-      onToast('success', `${imported.name} imported.`);
+      onToast('success', lang === 'ar' ? `تم استيراد ${imported.name}.` : `${imported.name} imported.`);
       onOpenProject(imported.id);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         onToast('info', lang === 'ar' ? 'أُلغي استيراد النسخة الاحتياطية.' : 'Backup import cancelled.');
       } else {
-        onToast('error', err instanceof Error ? err.message : 'Failed to import archive.');
+        onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشل استيراد الأرشيف.' : 'Failed to import archive.');
       }
     } finally {
       setArchiveImport(null);
@@ -244,9 +244,12 @@ export const HomePage: React.FC<HomePageProps> = ({
       a.download = `${proj.name.replace(/\s+/g, '_')}.dcap.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      onToast('success', `${proj.name}.dcap.zip downloaded.`);
+      onToast(
+        'success',
+        lang === 'ar' ? `تم تنزيل النسخة الاحتياطية ${proj.name}.dcap.zip` : `${proj.name}.dcap.zip downloaded.`
+      );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Backup export failed.');
+      onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشل تصدير النسخة الاحتياطية.' : 'Backup export failed.');
     }
   };
 
@@ -335,7 +338,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
 
             <select
-              aria-label="Sort projects"
+              aria-label={lang === 'ar' ? 'ترتيب المشاريع' : 'Sort projects'}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'updated' | 'name' | 'frames')}
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0f1623] px-3 py-2 text-xs font-medium"
@@ -396,7 +399,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               onDuplicate={async () => {
                 await duplicateProject(proj.id);
                 await onProjectsChanged();
-                onToast('success', `${proj.name} duplicated.`);
+                onToast('success', lang === 'ar' ? `تم نسخ مشروع "${proj.name}".` : `${proj.name} duplicated.`);
               }}
               onBackup={() => handleBackup(proj)}
               onRequestDelete={() => setDeleteTarget(proj)}
@@ -410,12 +413,15 @@ export const HomePage: React.FC<HomePageProps> = ({
         <footer className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div className="tabular-nums">
             <span className="font-medium text-slate-700 dark:text-slate-300">{dict.storageLabel}:</span>{' '}
-            <span>{fmtBytes(storageSummary.appBytes)}</span>
+            <bdi dir="ltr">{fmtBytes(storageSummary.appBytes)}</bdi>
             {storageSummary.quotaBytes > 0 && (
-              <span> / {fmtBytes(storageSummary.quotaBytes)}</span>
+              <>
+                {' / '}
+                <bdi dir="ltr">{fmtBytes(storageSummary.quotaBytes)}</bdi>
+              </>
             )}
             <span aria-hidden="true"> · </span>
-            <span>{storageSummary.backend}</span>
+            <bdi dir="ltr">{storageSummary.backend}</bdi>
           </div>
           <p>{dict.storageNote}</p>
         </footer>
@@ -458,7 +464,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   setDeleteTarget(null);
                   await deleteProjectCascade(id);
                   await onProjectsChanged();
-                  onToast('info', 'Project deleted.');
+                  onToast('info', lang === 'ar' ? 'تم حذف المشروع.' : 'Project deleted.');
                 }}
                 className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-semibold"
               >

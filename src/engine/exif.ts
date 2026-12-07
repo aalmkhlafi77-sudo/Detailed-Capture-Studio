@@ -376,6 +376,17 @@ export function parseImageMetadata(
     return base;
   }
 
+  // HEIC / HEIF (ISO Base Media File Format: [4-byte box size] "ftyp" [major_brand])
+  if (bytes.length >= 16 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]).toLowerCase();
+    const heicBrands = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1']);
+    if (heicBrands.has(brand) || mime === 'image/heic' || mime === 'image/heif') {
+      base.format = 'heic';
+      base.mime = brand === 'mif1' || brand === 'msf1' || mime === 'image/heif' ? 'image/heif' : 'image/heic';
+      return base;
+    }
+  }
+
   return base;
 }
 export const MAX_IMPORT_PIXELS = 100_000_000;

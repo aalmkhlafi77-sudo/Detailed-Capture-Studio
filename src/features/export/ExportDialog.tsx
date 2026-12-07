@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Share2, X } from 'lucide-react';
 import {
   exportDziZip,
@@ -41,12 +41,38 @@ export const ExportDialog: React.FC<Props> = ({
   const [stripExif, setStripExif] = useState(appSettings.stripExifOnExport);
 
   const [galleryTitle, setGalleryTitle] = useState(project.name);
-  const [gallerySubtitle, setGallerySubtitle] = useState(project.description || 'High-Resolution Multi-Frame Detail Study');
+  const [gallerySubtitle, setGallerySubtitle] = useState(
+    project.description || (lang === 'ar' ? 'دراسة تفاصيل عالية الدقة متعددة الإطارات' : 'High-Resolution Multi-Frame Detail Study')
+  );
   const [includeRawSources, setIncludeRawSources] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [lastFile, setLastFile] = useState<File | null>(null);
+
+  // Sync dialog defaults when switching projects or when fusion state changes (DC23-D04)
+  useEffect(() => {
+    setKind(manifest ? 'flat' : 'dcap');
+    setGalleryTitle(project.name);
+    setGallerySubtitle(
+      project.description || (lang === 'ar' ? 'دراسة تفاصيل عالية الدقة متعددة الإطارات' : 'High-Resolution Multi-Frame Detail Study')
+    );
+    setIncludeMeasurements(project.measurements.length > 0);
+    setLastFile(null);
+    setProgressText('');
+  }, [project.id, project.name, project.description, manifest?.runId, manifest, project.measurements.length, lang]);
+
+  useEffect(() => {
+    if (open) {
+      setFormat(appSettings.defaultExportFormat);
+      setQuality(appSettings.defaultExportQuality);
+      setStripExif(appSettings.stripExifOnExport);
+      if (!manifest) setKind('dcap');
+    } else {
+      setLastFile(null);
+      setProgressText('');
+    }
+  }, [open, appSettings.defaultExportFormat, appSettings.defaultExportQuality, appSettings.stripExifOnExport, manifest]);
 
   if (!open) return null;
 
@@ -67,7 +93,7 @@ export const ExportDialog: React.FC<Props> = ({
 
   const handleGenerate = async () => {
     setBusy(true);
-    setProgressText('Preparing...');
+    setProgressText(dict.preparingExport);
     try {
       const baseName = sanitizeFilename(project.name).replace(/\s+/g, '_');
       if (kind === 'flat') {
@@ -81,15 +107,15 @@ export const ExportDialog: React.FC<Props> = ({
         });
         const ext = format === 'jpeg' ? 'jpg' : format;
         triggerDownload(res.blob, `${baseName}_${res.width}x${res.height}.${ext}`);
-        onToast('success', `${format.toUpperCase()} (${res.width}×${res.height}) exported.`);
+        onToast('success', `${format.toUpperCase()} (${res.width}×${res.height})`);
       } else if (kind === 'dzi') {
         const blob = await exportDziZip(project, (_f, lbl) => setProgressText(lbl));
         triggerDownload(blob, `${baseName}_dzi.zip`);
-        onToast('success', 'Deep Zoom DZI archive exported.');
+        onToast('success', `${dict.exportDzi} (${baseName}_dzi.zip)`);
       } else if (kind === 'dcap') {
         const blob = await exportProjectArchiveZip(project, (_f, lbl) => setProgressText(lbl));
         triggerDownload(blob, `${baseName}.dcap.zip`);
-        onToast('success', 'Restorable .dcap.zip archive exported.');
+        onToast('success', `${dict.exportDcap} (${baseName}.dcap.zip)`);
       } else if (kind === 'gallery') {
         const blob = await exportStandaloneGalleryZip(project, {
           title: galleryTitle.trim() || project.name,
@@ -98,13 +124,11 @@ export const ExportDialog: React.FC<Props> = ({
           defaultTheme: appSettings.theme,
           includeMeasurements,
           includeSourceFrames: includeRawSources,
-          // Only strips metadata from the *gallery's* raw-source copies; the
-          // .dcap.zip backup always keeps originals byte-identical.
           stripExif: includeRawSources && stripExif,
           onProgress: (_f, lbl) => setProgressText(lbl),
         });
         triggerDownload(blob, `${baseName}_interactive_gallery.zip`);
-        onToast('success', 'Standalone Interactive Gallery ZIP exported.');
+        onToast('success', `${dict.exportGallery} (${baseName}_interactive_gallery.zip)`);
       }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Export failed.');
@@ -121,28 +145,28 @@ export const ExportDialog: React.FC<Props> = ({
     (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [lastFile] }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-2 sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-dialog-title"
-        className="w-full max-w-xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[92dvh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden flex flex-col"
       >
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h2 id="export-dialog-title" className="text-base font-semibold">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <h2 id="export-dialog-title" className="text-base font-semibold truncate">
             {dict.exportAction} — {project.name}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label={dict.cancel}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {(
               [
@@ -170,24 +194,25 @@ export const ExportDialog: React.FC<Props> = ({
 
           {kind === 'flat' && manifest && (
             <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-500 mb-1">Format</label>
+                  <label className="block text-slate-500 mb-1">{dict.exportFormatLabel}</label>
                   <select
                     value={format}
                     onChange={(e) => setFormat(e.target.value as typeof format)}
                     className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5"
                   >
-                    <option value="png">PNG (Lossless)</option>
+                    <option value="png">{dict.formatPngLossless}</option>
                     <option value="jpeg">JPEG</option>
                     <option value="webp">WebP</option>
-                    <option value="tiff">TIFF (Uncompressed RGBA)</option>
+                    <option value="tiff">{dict.formatTiffRaw}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-slate-500 mb-1">{dict.exportScale}</label>
                   <select
+                    dir="ltr"
                     value={scaleFactor}
                     onChange={(e) => setScaleFactor(Number(e.target.value))}
                     className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5 font-mono tabular-nums"
@@ -218,7 +243,10 @@ export const ExportDialog: React.FC<Props> = ({
               )}
 
               <div className="font-mono tabular-nums text-slate-500">
-                Output: {fmtDims(outW, outH)} ({fmtNum((outW * outH) / 1e6, 1)} MP)
+                {dict.outputSizeLabel}:{' '}
+                <bdi dir="ltr">
+                  {fmtDims(outW, outH)} ({fmtNum((outW * outH) / 1e6, 1)} MP)
+                </bdi>
               </div>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -230,8 +258,6 @@ export const ExportDialog: React.FC<Props> = ({
                 />
                 <span>{dict.includeMeasuresToggle}</span>
               </label>
-              {/* Flat exports are re-encoded through a canvas, which always drops
-                  EXIF/GPS — shown as a fact, not as an ineffective toggle. */}
               <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                 {dict.exifFlatAlwaysStripped}
               </p>
@@ -295,35 +321,35 @@ export const ExportDialog: React.FC<Props> = ({
               {progressText}
             </div>
           )}
+        </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-            {canShare && lastFile && (
-              <button
-                type="button"
-                onClick={() => void navigator.share({ files: [lastFile], title: project.name })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-medium"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>{dict.shareFile}</span>
-              </button>
-            )}
+        <div className="flex items-center justify-end gap-2.5 px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {canShare && lastFile && (
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium"
+              onClick={() => void navigator.share({ files: [lastFile], title: project.name })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-medium"
             >
-              {dict.cancel}
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{dict.shareFile}</span>
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleGenerate()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{dict.generateExport}</span>
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium"
+          >
+            {dict.cancel}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleGenerate()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{dict.generateExport}</span>
+          </button>
         </div>
       </div>
     </div>

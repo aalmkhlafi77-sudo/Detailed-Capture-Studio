@@ -35,7 +35,7 @@ export interface ExifTelemetry {
 }
 
 export interface ImageMeta {
-  format: 'jpeg' | 'png' | 'webp' | 'tiff' | 'unknown';
+  format: 'jpeg' | 'png' | 'webp' | 'tiff' | 'heic' | 'unknown';
   mime: string;
   fileSize: number;
   storedW: number;

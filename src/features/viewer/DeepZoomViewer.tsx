@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import OpenSeadragon from 'openseadragon';
 import {
   Ban,
@@ -13,9 +13,10 @@ import {
   ZoomOut,
   X,
 } from 'lucide-react';
+import { colorMatrixFromEdits } from '../../engine/edits';
 import { inspectFusionPoint } from '../../engine/fusion';
 import { useBlobUrl } from '../../hooks/useBlobUrl';
-import { fmtNum, getDict, translateStatus } from '../../i18n/translations';
+import { fmtDims, fmtNum, getDict, translateStatus } from '../../i18n/translations';
 import { getBlob } from '../../storage/opfs';
 import type { FrameRecord, Language, ProjectRecord, SourceOverride } from '../../types/project';
 
@@ -48,6 +49,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
   const manifest = project.result;
   const ovFrame = project.frames.find((f) => f.role === 'overview');
   const ovUrl = useBlobUrl(ovFrame?.blobKey);
+  const colorFilterId = useId().replace(/:/g, '_');
 
   // OpenSeadragon refs for Deep Zoom tab
   const osdContainerRef = useRef<HTMLDivElement | null>(null);
@@ -62,9 +64,17 @@ export const DeepZoomViewer: React.FC<Props> = ({
   const [splitPos, setSplitPos] = useState(0.5);
   const [toggleFused, setToggleFused] = useState(true);
   const [cam, setCam] = useState<{ cx: number; cy: number; zoom: number }>({ cx: 0.5, cy: 0.5, zoom: 1 });
-  const [draggingCam, setDraggingCam] = useState<{ x: number; y: number; cx: number; cy: number } | null>(null);
 
-  // Loaded overview + base fused pyramid level images + high-res tile cache for Compare & Source Map
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const gestureRef = useRef<{
+    kind: 'pan' | 'divider' | 'pinch';
+    moved: boolean;
+    startPt: { x: number; y: number };
+    lastPinchDist: number;
+    startCam: { cx: number; cy: number; zoom: number };
+  } | null>(null);
+
+  // Loaded overview + tile cache for Compare & Source Map
   const [ovImg, setOvImg] = useState<HTMLImageElement | null>(null);
   const tileCacheRef = useRef<Map<string, HTMLImageElement | 'loading'>>(new Map());
   const [, setTileTick] = useState(0);
@@ -79,11 +89,39 @@ export const DeepZoomViewer: React.FC<Props> = ({
   const [sourcePreviewFrame, setSourcePreviewFrame] = useState<{ frame: FrameRecord; fx: number; fy: number } | null>(null);
 
   useEffect(() => {
+    setInspected(null);
+    setSourcePreviewFrame(null);
+    setCam({ cx: 0.5, cy: 0.5, zoom: 1 });
+  }, [project.id]);
+
+  useEffect(() => {
     if (!ovUrl) { setOvImg(null); return; }
     const img = new Image();
     img.onload = () => setOvImg(img);
     img.src = ovUrl;
   }, [ovUrl]);
+
+  // Unified SVG feColorMatrix matching colorMatrixFromEdits(project.edits.color) (exposure, contrast, saturation, temperature, tint)
+  const { hasColorFilter, svgColorMatrix } = useMemo(() => {
+    const c = project.edits.color;
+    const active =
+      Math.abs(c.exposure) > 1e-4 ||
+      Math.abs(c.contrast) > 1e-4 ||
+      Math.abs(c.saturation) > 1e-4 ||
+      Math.abs(c.temperature) > 1e-4 ||
+      Math.abs(c.tint) > 1e-4;
+    if (!active) return { hasColorFilter: false, svgColorMatrix: '' };
+    const m = colorMatrixFromEdits(c);
+    const matrix = [
+      m[0], m[1], m[2], 0, m[3],
+      m[4], m[5], m[6], 0, m[7],
+      m[8], m[9], m[10], 0, m[11],
+      0, 0, 0, 1, 0,
+    ]
+      .map((v) => v.toFixed(5))
+      .join(' ');
+    return { hasColorFilter: true, svgColorMatrix: matrix };
+  }, [project.edits.color]);
 
   // Initialize OpenSeadragon when in Deep Zoom mode and manifest exists
   useEffect(() => {
@@ -116,8 +154,6 @@ export const DeepZoomViewer: React.FC<Props> = ({
           const url = URL.createObjectURL(blob);
           const img = new Image();
           img.onload = () => {
-            // The decoded image is retained by the element; release the blob
-            // URL immediately so long zoom sessions do not accumulate them.
             job.finish(img, null, 'image');
             URL.revokeObjectURL(url);
           };
@@ -167,14 +203,10 @@ export const DeepZoomViewer: React.FC<Props> = ({
     };
   }, [mode, manifest?.runId, project.id, manifest?.width, manifest?.height, manifest?.tileSize, manifest?.maxLevel]);
 
-  // Clear compare tile cache when run changes
   useEffect(() => {
     tileCacheRef.current.clear();
   }, [manifest?.runId]);
 
-  // Redraw the compare / source-map canvas when the stage resizes (window
-  // resize, drawer toggles, device rotation) — previously it kept stale
-  // canvas pixel dimensions until some unrelated state change.
   useEffect(() => {
     if (mode !== 'compare' && mode !== 'sourcemap') return;
     const parent = compareCanvasRef.current?.parentElement;
@@ -216,8 +248,8 @@ export const DeepZoomViewer: React.FC<Props> = ({
     if ((mode !== 'compare' && mode !== 'sourcemap') || !manifest || !compareCanvasRef.current) return;
     const canvas = compareCanvasRef.current;
     const parent = canvas.parentElement;
-    const vw = Math.max(320, parent?.clientWidth ?? 800);
-    const vh = Math.max(240, parent?.clientHeight ?? 500);
+    const vw = Math.max(280, parent?.clientWidth ?? 800);
+    const vh = Math.max(220, parent?.clientHeight ?? 500);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(vw * dpr);
     canvas.height = Math.round(vh * dpr);
@@ -283,7 +315,6 @@ export const DeepZoomViewer: React.FC<Props> = ({
       }
 
       if (mode === 'sourcemap' && showColorOverlay) {
-        // Colorized provenance overlay directly from manifest.labelGrid
         const offC = document.createElement('canvas');
         offC.width = manifest.seamW;
         offC.height = manifest.seamH;
@@ -349,7 +380,6 @@ export const DeepZoomViewer: React.FC<Props> = ({
       const scale = fit * viewCam.zoom;
       const cxPx = viewCam.cx * manifest.width;
       const cyPx = viewCam.cy * manifest.height;
-      // Draw overview upscaled cleanly without any synthetic sharpening so comparison is 100% honest
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(
@@ -385,23 +415,28 @@ export const DeepZoomViewer: React.FC<Props> = ({
       drawFusedRegion(0, 0, vw, vh, cam, { x: sx, y: 0, w: vw - sx, h: vh });
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(sx - 1, 0, 2, vh);
+      ctx.beginPath();
+      ctx.arc(sx, vh * 0.5, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284c7';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     } else if (compareStyle === 'split_h') {
       const sy = Math.round(vh * splitPos);
       drawOverviewRegion(0, 0, vw, vh, cam, { x: 0, y: 0, w: vw, h: sy });
       drawFusedRegion(0, 0, vw, vh, cam, { x: 0, y: sy, w: vw, h: vh - sy });
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(0, sy - 1, vw, 2);
+      ctx.beginPath();
+      ctx.arc(vw * 0.5, sy, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284c7';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
   });
-
-  // Preview CSS filter string matching non-destructive color edits cleanly inside OpenSeadragon
-  const previewFilter = useMemo(() => {
-    const c = project.edits.color;
-    const b = Math.pow(2, c.exposure / 2.2);
-    const con = 1 + c.contrast;
-    const sat = 1 + c.saturation;
-    return `brightness(${b.toFixed(3)}) contrast(${con.toFixed(3)}) saturate(${sat.toFixed(3)})`;
-  }, [project.edits.color]);
 
   if (!manifest) {
     return (
@@ -420,24 +455,139 @@ export const DeepZoomViewer: React.FC<Props> = ({
     );
   }
 
-  const handleCanvasClickSource = (ev: React.MouseEvent<HTMLCanvasElement>) => {
+  const inspectPointAtClient = (clientX: number, clientY: number) => {
     if (mode !== 'sourcemap' || !compareCanvasRef.current) return;
     const rect = compareCanvasRef.current.getBoundingClientRect();
     const fit = Math.min((rect.width - 16) / manifest.width, (rect.height - 16) / manifest.height);
     const scale = fit * cam.zoom;
     const cxPx = cam.cx * manifest.width;
     const cyPx = cam.cy * manifest.height;
-    const ox = (ev.clientX - rect.left - rect.width * 0.5) / scale + cxPx;
-    const oy = (ev.clientY - rect.top - rect.height * 0.5) / scale + cyPx;
+    const ox = (clientX - rect.left - rect.width * 0.5) / scale + cxPx;
+    const oy = (clientY - rect.top - rect.height * 0.5) / scale + cyPx;
     if (ox < 0 || oy < 0 || ox > manifest.width || oy > manifest.height) return;
     const data = inspectFusionPoint(manifest, project.frames, ox, oy);
     setInspected({ ox, oy, data });
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = compareCanvasRef.current;
+    if (!c) return;
+    c.setPointerCapture(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      gestureRef.current = {
+        kind: 'pinch',
+        moved: true,
+        startPt: { x: e.clientX, y: e.clientY },
+        lastPinchDist: dist,
+        startCam: cam,
+      };
+      return;
+    }
+
+    const rect = c.getBoundingClientRect();
+    const lx = e.clientX - rect.left;
+    const ly = e.clientY - rect.top;
+    const nearV =
+      mode === 'compare' && compareStyle === 'split_v' && Math.abs(lx - rect.width * splitPos) <= 22;
+    const nearH =
+      mode === 'compare' && compareStyle === 'split_h' && Math.abs(ly - rect.height * splitPos) <= 22;
+
+    gestureRef.current = {
+      kind: nearV || nearH ? 'divider' : 'pan',
+      moved: false,
+      startPt: { x: e.clientX, y: e.clientY },
+      lastPinchDist: 0,
+      startCam: cam,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gestureRef.current;
+    const c = compareCanvasRef.current;
+    if (!g || !c) return;
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (g.lastPinchDist > 0 && dist > 0) {
+        setCam((prev) => ({
+          ...prev,
+          zoom: Math.max(0.6, Math.min(12, prev.zoom * (dist / g.lastPinchDist))),
+        }));
+      }
+      g.lastPinchDist = dist;
+      g.kind = 'pinch';
+      g.moved = true;
+      return;
+    }
+
+    const dx = e.clientX - g.startPt.x;
+    const dy = e.clientY - g.startPt.y;
+    if (Math.hypot(dx, dy) > 5) g.moved = true;
+
+    const rect = c.getBoundingClientRect();
+    if (g.kind === 'divider') {
+      if (compareStyle === 'split_v') {
+        const next = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        setSplitPos(next);
+      } else if (compareStyle === 'split_h') {
+        const next = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        setSplitPos(next);
+      }
+      return;
+    }
+
+    if (g.moved) {
+      const fit = Math.min((rect.width - 16) / manifest.width, (rect.height - 16) / manifest.height);
+      const s = fit * g.startCam.zoom;
+      setCam({
+        ...g.startCam,
+        cx: Math.max(0, Math.min(1, g.startCam.cx - dx / Math.max(1, manifest.width * s))),
+        cy: Math.max(0, Math.min(1, g.startCam.cy - dy / Math.max(1, manifest.height * s))),
+      });
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = compareCanvasRef.current;
+    if (c?.hasPointerCapture?.(e.pointerId)) {
+      c.releasePointerCapture(e.pointerId);
+    }
+    const had = pointersRef.current.has(e.pointerId);
+    pointersRef.current.delete(e.pointerId);
+    const g = gestureRef.current;
+
+    if (pointersRef.current.size === 0) {
+      if (had && e.type === 'pointerup' && g && !g.moved && g.kind !== 'pinch') {
+        inspectPointAtClient(e.clientX, e.clientY);
+      }
+      gestureRef.current = null;
+    } else if (pointersRef.current.size < 2 && g) {
+      g.lastPinchDist = 0;
+    }
+  };
+
   return (
     <div ref={stageWrapperRef} className="flex-1 flex flex-col min-h-0">
+      {/* Hidden SVG color matrix filter for exact tonal parity in Deep Zoom Viewer (DC23-B02) */}
+      {hasColorFilter && (
+        <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
+          <defs>
+            <filter id={colorFilterId} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={svgColorMatrix} />
+            </filter>
+          </defs>
+        </svg>
+      )}
+
       {/* Toolbar */}
-      <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
         {mode === 'viewer' && (
           <>
             <div className="flex items-center gap-1.5">
@@ -449,7 +599,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-mono tabular-nums px-2">{osdZoomPct}%</span>
+              <span dir="ltr" className="text-xs font-mono tabular-nums px-1.5">{osdZoomPct}%</span>
               <button
                 type="button"
                 aria-label="Zoom in"
@@ -478,9 +628,9 @@ export const DeepZoomViewer: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-mono tabular-nums text-slate-500">
-                {fmtNum(manifest.width)} × {fmtNum(manifest.height)} px · {fmtNum(manifest.stats.outputMP, 1)} MP · {fmtNum(manifest.scale, 2)}x
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span dir="ltr" className="text-xs font-mono tabular-nums text-slate-500">
+                {fmtDims(manifest.width, manifest.height)} · {fmtNum(manifest.stats.outputMP, 1)} MP · {fmtNum(manifest.scale, 2)}x
               </span>
               <button
                 type="button"
@@ -502,7 +652,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
 
         {mode === 'compare' && (
           <>
-            <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg overflow-x-auto max-w-full">
               {(
                 [
                   { id: 'split_v', label: dict.compareSplitV },
@@ -520,7 +670,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                     setCompareStyle(opt.id);
                     if (opt.id === 'toggle') setToggleFused((v) => !v);
                   }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     compareStyle === opt.id
                       ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400'
@@ -535,17 +685,26 @@ export const DeepZoomViewer: React.FC<Props> = ({
               {(compareStyle === 'split_v' || compareStyle === 'split_h') && (
                 <input
                   type="range"
-                  aria-label="Comparison divider position"
+                  aria-label={dict.dividerPosLabel}
                   min={0.05}
                   max={0.95}
                   step={0.01}
                   value={splitPos}
                   onChange={(e) => setSplitPos(Number(e.target.value))}
-                  className="w-28 accent-sky-600"
+                  className="w-24 sm:w-28 accent-sky-600"
                 />
               )}
               <button
                 type="button"
+                aria-label="Zoom out"
+                onClick={() => setCam((c) => ({ ...c, zoom: Math.max(0.6, c.zoom * 0.78) }))}
+                className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
                 onClick={() => setCam((c) => ({ ...c, zoom: Math.min(8, c.zoom * 1.4) }))}
                 className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
               >
@@ -553,6 +712,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
               </button>
               <button
                 type="button"
+                aria-label={dict.resetView}
                 onClick={() => setCam({ cx: 0.5, cy: 0.5, zoom: 1 })}
                 className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
               >
@@ -565,7 +725,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
         {mode === 'sourcemap' && (
           <>
             <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-              <Crosshair className="w-3.5 h-3.5 text-sky-500" />
+              <Crosshair className="w-3.5 h-3.5 text-sky-500 shrink-0" />
               <span>{dict.sourceInspectHint}</span>
             </p>
             <div className="flex items-center gap-2">
@@ -577,7 +737,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
-                <span>Color Map</span>
+                <span>{dict.colorMap}</span>
               </button>
               {project.edits.overrides.length > 0 && (
                 <button
@@ -585,7 +745,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   onClick={() => void onClearOverrides()}
                   className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium"
                 >
-                  {dict.clearOverrides} ({project.edits.overrides.length})
+                  {dict.clearOverrides} (<bdi dir="ltr">{project.edits.overrides.length}</bdi>)
                 </button>
               )}
             </div>
@@ -598,34 +758,20 @@ export const DeepZoomViewer: React.FC<Props> = ({
         <div
           ref={osdContainerRef}
           data-testid="osd-viewer"
-          style={{ filter: previewFilter }}
+          style={{ filter: hasColorFilter ? `url(#${colorFilterId})` : undefined }}
           className="flex-1 min-h-[300px] bg-slate-950 relative"
         />
       ) : (
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
-          <div className={`${mode === 'sourcemap' && inspected ? 'lg:col-span-8' : 'lg:col-span-12'} relative min-h-[300px] bg-[#070b12]`}>
+          <div className={`${mode === 'sourcemap' && inspected ? 'lg:col-span-8' : 'lg:col-span-12'} relative min-h-[260px] bg-[#070b12]`}>
             <canvas
               ref={compareCanvasRef}
               data-testid={mode === 'compare' ? 'compare-stage' : 'source-map-canvas'}
-              onMouseDown={(e) => setDraggingCam({ x: e.clientX, y: e.clientY, cx: cam.cx, cy: cam.cy })}
-              onMouseMove={(e) => {
-                if (!draggingCam || !compareCanvasRef.current) return;
-                const dx = e.clientX - draggingCam.x;
-                const dy = e.clientY - draggingCam.y;
-                const rect = compareCanvasRef.current.getBoundingClientRect();
-                const fit = Math.min((rect.width - 16) / manifest.width, (rect.height - 16) / manifest.height);
-                const s = fit * cam.zoom;
-                setCam((c) => ({
-                  ...c,
-                  cx: Math.max(0, Math.min(1, draggingCam.cx - dx / (manifest.width * s))),
-                  cy: Math.max(0, Math.min(1, draggingCam.cy - dy / (manifest.height * s))),
-                }));
-              }}
-              onMouseUp={(e) => {
-                const moved = draggingCam ? Math.hypot(e.clientX - draggingCam.x, e.clientY - draggingCam.y) : 0;
-                setDraggingCam(null);
-                if (moved < 4) handleCanvasClickSource(e);
-              }}
+              style={{ touchAction: 'none' }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
               onWheel={(e) => {
                 e.preventDefault();
                 setCam((c) => ({ ...c, zoom: Math.max(0.6, Math.min(12, c.zoom * (e.deltaY < 0 ? 1.2 : 0.84))) }));
@@ -635,12 +781,22 @@ export const DeepZoomViewer: React.FC<Props> = ({
           </div>
 
           {mode === 'sourcemap' && inspected && (
-            <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-4 space-y-4 overflow-y-auto text-xs">
-              <div className="space-y-1">
-                <div className="text-slate-500">Selected Output Coordinate</div>
-                <div className="font-mono tabular-nums font-semibold">
-                  ({Math.round(inspected.ox)}, {Math.round(inspected.oy)}) px
+            <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-4 space-y-4 overflow-y-auto text-xs max-h-[42vh] lg:max-h-none">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="text-slate-500">{dict.selectedCoord}</div>
+                  <div dir="ltr" className="font-mono tabular-nums font-semibold">
+                    ({Math.round(inspected.ox)}, {Math.round(inspected.oy)}) px
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setInspected(null)}
+                  aria-label={dict.closePanel}
+                  className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
@@ -652,7 +808,11 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   <>
                     <div className="font-semibold text-sm">{inspected.data.source.name}</div>
                     <div className="text-slate-500 font-mono tabular-nums">
-                      Source ({Math.round(inspected.data.source.fx)}, {Math.round(inspected.data.source.fy)}) · {fmtNum(inspected.data.source.scale, 2)}x · {translateStatus(inspected.data.source.status as FrameRecord['reg'] extends { status: infer S } ? S : never, lang)}
+                      <bdi dir="ltr">
+                        ({Math.round(inspected.data.source.fx)}, {Math.round(inspected.data.source.fy)}) · {fmtNum(inspected.data.source.scale, 2)}x
+                      </bdi>
+                      {' · '}
+                      {translateStatus(inspected.data.source.status as FrameRecord['reg'] extends { status: infer S } ? S : never, lang)}
                     </div>
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       <button
@@ -692,7 +852,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
 
               {inspected.data.candidates.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-slate-600 dark:text-slate-300">Candidate Sources at Point</div>
+                  <div className="font-semibold text-slate-600 dark:text-slate-300">{dict.candidateSources}</div>
                   {inspected.data.candidates.map((cand) => (
                     <div
                       key={cand.id}
@@ -700,9 +860,9 @@ export const DeepZoomViewer: React.FC<Props> = ({
                     >
                       <div className="min-w-0">
                         <div className="truncate font-medium">
-                          {cand.name} {cand.used ? '(Active)' : ''}
+                          {cand.name} {cand.used ? `(${dict.activeTag})` : ''}
                         </div>
-                        <div className="text-slate-500 font-mono tabular-nums">
+                        <div dir="ltr" className="text-slate-500 font-mono tabular-nums">
                           {fmtNum(cand.scale, 2)}x
                         </div>
                       </div>
@@ -739,6 +899,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
           frame={sourcePreviewFrame.frame}
           fx={sourcePreviewFrame.fx}
           fy={sourcePreviewFrame.fy}
+          closeLabel={dict.cancel}
           onClose={() => setSourcePreviewFrame(null)}
         />
       )}
@@ -750,21 +911,22 @@ const SourceLightboxModal: React.FC<{
   frame: FrameRecord;
   fx: number;
   fy: number;
+  closeLabel: string;
   onClose: () => void;
-}> = ({ frame, fx, fy, onClose }) => {
+}> = ({ frame, fx, fy, closeLabel, onClose }) => {
   const url = useBlobUrl(frame.blobKey);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="max-w-3xl w-full rounded-xl border border-slate-700 bg-[#0b1120] text-slate-100 overflow-hidden shadow-2xl">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-sm">
-          <span className="font-semibold">
-            {frame.name} — ({Math.round(fx)}, {Math.round(fy)}) px
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4">
+      <div className="max-w-3xl w-full max-h-[90dvh] rounded-xl border border-slate-700 bg-[#0b1120] text-slate-100 overflow-hidden shadow-2xl flex flex-col">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-sm shrink-0">
+          <span className="font-semibold truncate">
+            {frame.name} — <bdi dir="ltr">({Math.round(fx)}, {Math.round(fy)}) px</bdi>
           </span>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded hover:bg-slate-800">
+          <button type="button" onClick={onClose} aria-label={closeLabel} className="p-1 rounded hover:bg-slate-800 shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4 flex items-center justify-center max-h-[75vh] overflow-auto">
+        <div className="p-4 flex items-center justify-center flex-1 min-h-0 overflow-auto">
           {url && (
             <img
               src={url}

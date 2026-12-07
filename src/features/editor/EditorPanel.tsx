@@ -1,11 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FlipHorizontal, FlipVertical, Redo2, RotateCcw, RotateCw, Ruler, Trash2, Undo2 } from 'lucide-react';
-import { makeEditTransform, mapCanvasToExportPoint, mapExportToCanvasPoint } from '../../engine/edits';
+import {
+  Crop,
+  FlipHorizontal,
+  FlipVertical,
+  Loader2,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Ruler,
+  Trash2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  applyEditColorRGBA,
+  makeEditTransform,
+  mapCanvasToExportPoint,
+  mapExportToCanvasPoint,
+} from '../../engine/edits';
 import { computeMeasurement } from '../../engine/measure';
-import { useBlobUrl } from '../../hooks/useBlobUrl';
-import { fmtNum, getDict } from '../../i18n/translations';
+import { assemblePreviewCanvas } from '../../engine/previewStage';
+import { getDict, fmtNum } from '../../i18n/translations';
+import { getBlob } from '../../storage/opfs';
 import type {
   CalibrationRef,
+  CropRect,
   Language,
   MeasurementItem,
   ProjectEdits,
@@ -25,6 +45,19 @@ interface Props {
   onUpdateMeasurements: (list: MeasurementItem[]) => void;
 }
 
+type ToolMode = 'none' | 'calibrate' | 'measure' | 'crop';
+
+interface ViewCam {
+  zoom: number;
+  cx: number;
+  cy: number;
+}
+
+interface Pt {
+  x: number;
+  y: number;
+}
+
 export const EditorPanel: React.FC<Props> = ({
   lang,
   project,
@@ -39,166 +72,366 @@ export const EditorPanel: React.FC<Props> = ({
 }) => {
   const dict = getDict(lang);
   const ovFrame = project.frames.find((f) => f.role === 'overview');
-  const lowestTileKey = project.result
-    ? `projects/${project.id}/runs/${project.result.runId}/tiles/0/0_0`
-    : undefined;
-  const fallbackOvKey = ovFrame?.blobKey;
-  const stageUrl = useBlobUrl(lowestTileKey ?? fallbackOvKey);
-  const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [tool, setTool] = useState<'none' | 'calibrate' | 'measure'>('none');
-  const [draftStart, setDraftStart] = useState<{ x: number; y: number } | null>(null);
+  const [tool, setTool] = useState<ToolMode>('none');
+  const [draftStart, setDraftStart] = useState<Pt | null>(null);
+  const [cropDraft, setCropDraft] = useState<{ start: Pt; end: Pt } | null>(null);
   const [calLengthInput, setCalLengthInput] = useState<string>(String(project.calibration?.length ?? 10));
   const [calUnit, setCalUnit] = useState<'mm' | 'cm' | 'm'>(project.calibration?.unit ?? 'cm');
   const [measureLabel, setMeasureLabel] = useState('');
+  const [cam, setCam] = useState<ViewCam>({ zoom: 1, cx: 0.5, cy: 0.5 });
+
+  // Base preview canvas loaded from stitched fusion tiles (<=1400px) or overview fallback
+  const [baseBuffer, setBaseBuffer] = useState<{
+    canvas: HTMLCanvasElement;
+    w: number;
+    h: number;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(true);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tintedBufferRef = useRef<HTMLCanvasElement | null>(null);
+  const pointersRef = useRef<Map<number, Pt>>(new Map());
+  const gestureRef = useRef<{
+    moved: boolean;
+    pinching: boolean;
+    startPt: Pt;
+    lastPinchDist: number;
+    startCam: ViewCam;
+  } | null>(null);
+
+  // Sync calibration fields & reset transient draft tools when switching projects (DC23-D03)
+  useEffect(() => {
+    setTool('none');
+    setDraftStart(null);
+    setCropDraft(null);
+    setMeasureLabel('');
+    setCam({ zoom: 1, cx: 0.5, cy: 0.5 });
+  }, [project.id]);
 
   useEffect(() => {
-    if (!stageUrl) { setImgEl(null); return; }
-    const img = new Image();
-    img.onload = () => setImgEl(img);
-    img.src = stageUrl;
-  }, [stageUrl]);
+    setCalLengthInput(String(project.calibration?.length ?? 10));
+    setCalUnit(project.calibration?.unit ?? 'cm');
+  }, [project.id, project.calibration?.length, project.calibration?.unit]);
+
+  // Load real intermediate-level stitched fusion preview or overview image (DC23-B01)
+  useEffect(() => {
+    let active = true;
+    let currentCanvas: HTMLCanvasElement | null = null;
+    setPreviewLoading(true);
+    setPreviewError(null);
+    setBaseBuffer(null);
+
+    async function loadStage() {
+      try {
+        if (project.result) {
+          const stitched = await assemblePreviewCanvas(project.id, project.result, 1400);
+          if (!active) {
+            if (stitched) {
+              stitched.canvas.width = 0;
+              stitched.canvas.height = 0;
+            }
+            return;
+          }
+          if (stitched) {
+            currentCanvas = stitched.canvas;
+            setBaseBuffer({ canvas: stitched.canvas, w: stitched.width, h: stitched.height });
+            setPreviewLoading(false);
+            return;
+          }
+        }
+
+        if (!ovFrame?.blobKey) {
+          if (active) {
+            setPreviewLoading(false);
+            setPreviewError(dict.previewLoadFailed);
+          }
+          return;
+        }
+
+        const ovBlob = await getBlob(ovFrame.blobKey);
+        if (!active) return;
+        if (!ovBlob) {
+          setPreviewLoading(false);
+          setPreviewError(dict.previewLoadFailed);
+          return;
+        }
+
+        const url = URL.createObjectURL(ovBlob);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Decode failed'));
+            el.src = url;
+          });
+          if (!active) return;
+          const scale = Math.min(1, 1400 / Math.max(1, img.naturalWidth, img.naturalHeight));
+          const tw = Math.max(1, Math.round(img.naturalWidth * scale));
+          const th = Math.max(1, Math.round(img.naturalHeight * scale));
+          const c = document.createElement('canvas');
+          c.width = tw;
+          c.height = th;
+          c.getContext('2d')!.drawImage(img, 0, 0, tw, th);
+          currentCanvas = c;
+          setBaseBuffer({ canvas: c, w: tw, h: th });
+          setPreviewLoading(false);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      } catch {
+        if (active) {
+          setPreviewLoading(false);
+          setPreviewError(dict.previewLoadFailed);
+        }
+      }
+    }
+
+    void loadStage();
+
+    return () => {
+      active = false;
+      if (currentCanvas) {
+        currentCanvas.width = 0;
+        currentCanvas.height = 0;
+      }
+    };
+  }, [project.id, project.result?.runId, project.result, ovFrame?.blobKey, dict.previewLoadFailed]);
 
   const baseW = project.result?.width ?? ovFrame?.meta.width ?? 100;
   const baseH = project.result?.height ?? ovFrame?.meta.height ?? 100;
   const scaleX = project.result?.scaleX ?? 1;
   const scaleY = project.result?.scaleY ?? 1;
 
-  const editTransform = useMemo(
-    () => makeEditTransform(project.edits, baseW, baseH),
-    [project.edits, baseW, baseH]
-  );
+  // When Crop tool is active, show uncropped frame so user can adjust the crop box freely
+  const activeTransform = useMemo(() => {
+    const editsForView = tool === 'crop' ? { ...project.edits, crop: undefined } : project.edits;
+    return makeEditTransform(editsForView, baseW, baseH);
+  }, [project.edits, baseW, baseH, tool]);
 
-  // Draw live non-destructive preview + calibrated measurements
+  // Apply EXACT flatExport tonal matrix + highlights/shadows onto cached preview buffer (DC23-B02)
+  const tintedCanvas = useMemo(() => {
+    if (!baseBuffer) return null;
+    if (!activeTransform.hasColor) return baseBuffer.canvas;
+
+    let out = tintedBufferRef.current;
+    if (!out) {
+      out = document.createElement('canvas');
+      tintedBufferRef.current = out;
+    }
+    out.width = baseBuffer.w;
+    out.height = baseBuffer.h;
+    const oCtx = out.getContext('2d')!;
+    oCtx.clearRect(0, 0, baseBuffer.w, baseBuffer.h);
+    oCtx.drawImage(baseBuffer.canvas, 0, 0);
+    const imgData = oCtx.getImageData(0, 0, baseBuffer.w, baseBuffer.h);
+    applyEditColorRGBA(imgData.data, activeTransform);
+    oCtx.putImageData(imgData, 0, 0);
+    return out;
+  }, [baseBuffer, activeTransform]);
+
+  useEffect(() => {
+    return () => {
+      if (tintedBufferRef.current) {
+        tintedBufferRef.current.width = 0;
+        tintedBufferRef.current.height = 0;
+        tintedBufferRef.current = null;
+      }
+    };
+  }, []);
+
+  const getStageMetrics = (cw: number, ch: number) => {
+    const fitBase = Math.min((cw - 24) / activeTransform.w, (ch - 24) / activeTransform.h);
+    const fit = fitBase * cam.zoom;
+    const ox = cw * 0.5 - cam.cx * activeTransform.w * fit;
+    const oy = ch * 0.5 - cam.cy * activeTransform.h * fit;
+    return { fit, ox, oy };
+  };
+
+  // Draw live non-destructive preview + calibrated measurements + crop marquee
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !imgEl) return;
-    const parent = canvas.parentElement;
-    const cw = Math.max(300, parent?.clientWidth ?? 640);
-    const ch = Math.max(240, parent?.clientHeight ?? 440);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(cw * dpr);
-    canvas.height = Math.round(ch * dpr);
+    if (!canvas || !baseBuffer || !tintedCanvas) return;
 
-    const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cw, ch);
+    const render = () => {
+      const parent = canvas.parentElement;
+      const cw = Math.max(280, parent?.clientWidth ?? 640);
+      const ch = Math.max(220, parent?.clientHeight ?? 440);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
 
-    const fit = Math.min((cw - 24) / editTransform.w, (ch - 24) / editTransform.h);
-    const drawW = editTransform.w * fit;
-    const drawH = editTransform.h * fit;
-    const ox = (cw - drawW) * 0.5;
-    const oy = (ch - drawH) * 0.5;
+      const ctx = canvas.getContext('2d')!;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
 
-    // CSS-accelerated tonal preview matching edits
-    const c = project.edits.color;
-    const bright = Math.pow(2, c.exposure / 2.2);
-    const con = 1 + c.contrast;
-    const sat = 1 + c.saturation;
-    ctx.save();
-    ctx.filter = `brightness(${bright.toFixed(3)}) contrast(${con.toFixed(3)}) saturate(${sat.toFixed(3)})`;
+      const { fit, ox, oy } = getStageMetrics(cw, ch);
+      const drawW = activeTransform.w * fit;
+      const drawH = activeTransform.h * fit;
 
-    ctx.beginPath();
-    ctx.rect(ox, oy, drawW, drawH);
-    ctx.clip();
+      // Exact geometric match to flatExport / makeEditTransform matrix
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, drawW, drawH);
+      ctx.clip();
+      const M = activeTransform.M;
+      const sx = baseW / baseBuffer.w;
+      const sy = baseH / baseBuffer.h;
+      ctx.transform(
+        fit * M[0] * sx,
+        fit * M[3] * sx,
+        fit * M[1] * sy,
+        fit * M[4] * sy,
+        ox + fit * M[2],
+        oy + fit * M[5]
+      );
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(tintedCanvas, 0, 0);
+      ctx.restore();
 
-    // Draw base image transformed via affine/edit matrix
-    const cr = project.edits.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-    ctx.translate(ox + drawW * 0.5, oy + drawH * 0.5);
-    const rotRad = ((project.edits.rot90 * 90 + project.edits.angle) * Math.PI) / 180;
-    ctx.rotate(rotRad);
-    ctx.scale(project.edits.flipH ? -1 : 1, project.edits.flipV ? -1 : 1);
-    const baseFitW = (baseW / cr.w) * fit;
-    const baseFitH = (baseH / cr.h) * fit;
-    ctx.drawImage(
-      imgEl,
-      -baseFitW * (cr.x + cr.w * 0.5),
-      -baseFitH * (cr.y + cr.h * 0.5),
-      baseFitW,
-      baseFitH
-    );
-    ctx.restore();
+      // Crop overlay when crop tool is active
+      if (tool === 'crop') {
+        const cr: CropRect = cropDraft
+          ? {
+              x: Math.min(cropDraft.start.x, cropDraft.end.x),
+              y: Math.min(cropDraft.start.y, cropDraft.end.y),
+              w: Math.max(0.02, Math.abs(cropDraft.end.x - cropDraft.start.x)),
+              h: Math.max(0.02, Math.abs(cropDraft.end.y - cropDraft.start.y)),
+            }
+          : project.edits.crop ?? { x: 0.08, y: 0.08, w: 0.84, h: 0.84 };
 
-    // Draw calibration & measurement lines mapped through EditTransform
-    const toScreen = (cx: number, cy: number) => {
-      const ep = mapCanvasToExportPoint({ x: cx, y: cy }, scaleX, scaleY, editTransform);
-      return { x: ox + ep.x * fit, y: oy + ep.y * fit };
+        const rx = ox + cr.x * drawW;
+        const ry = oy + cr.y * drawH;
+        const rw = cr.w * drawW;
+        const rh = cr.h * drawH;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.beginPath();
+        ctx.rect(ox, oy, drawW, drawH);
+        ctx.rect(rx, ry, rw, rh);
+        ctx.fill('evenodd');
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.restore();
+      }
+
+      // Draw calibration & measurement lines mapped through activeTransform
+      const toScreen = (cx: number, cy: number) => {
+        const ep = mapCanvasToExportPoint({ x: cx, y: cy }, scaleX, scaleY, activeTransform);
+        return { x: ox + ep.x * fit, y: oy + ep.y * fit };
+      };
+
+      if (project.calibration) {
+        const cal = project.calibration;
+        const p1 = toScreen(cal.x1, cal.y1);
+        const p2 = toScreen(cal.x2, cal.y2);
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.fillStyle = '#0284c7';
+        ctx.font = '600 11px "JetBrains Mono", monospace';
+        ctx.fillText(`REF: ${cal.length} ${cal.unit}`, (p1.x + p2.x) * 0.5 + 6, (p1.y + p2.y) * 0.5 - 6);
+        ctx.restore();
+      }
+
+      for (const m of project.measurements) {
+        const p1 = toScreen(m.x1, m.y1);
+        const p2 = toScreen(m.x2, m.y2);
+        const res = computeMeasurement(m.x1, m.y1, m.x2, m.y2, project.calibration, project.frames);
+        const text =
+          res.calibrated && res.value !== undefined
+            ? `${m.label}: ${res.value.toFixed(1)} ± ${res.sigma?.toFixed(1) ?? '0.0'} ${res.unit}`
+            : `${m.label}: ${Math.round(res.canvasPx)} px`;
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
+        for (const pt of [p1, p2]) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.font = '600 11px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(text).width + 10;
+        const mx = (p1.x + p2.x) * 0.5;
+        const my = (p1.y + p2.y) * 0.5;
+        ctx.fillStyle = 'rgba(9,13,22,0.85)';
+        ctx.fillRect(mx - tw * 0.5, my - 22, tw, 18);
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillText(text, mx - tw * 0.5 + 5, my - 9);
+        ctx.restore();
+      }
+
+      if (draftStart) {
+        const p1 = toScreen(draftStart.x, draftStart.y);
+        ctx.save();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     };
 
-    if (project.calibration) {
-      const cal = project.calibration;
-      const p1 = toScreen(cal.x1, cal.y1);
-      const p2 = toScreen(cal.x2, cal.y2);
-      ctx.save();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-      ctx.fillStyle = '#0284c7';
-      ctx.font = '600 11px "JetBrains Mono", monospace';
-      ctx.fillText(`REF: ${cal.length} ${cal.unit}`, (p1.x + p2.x) * 0.5 + 6, (p1.y + p2.y) * 0.5 - 6);
-      ctx.restore();
+    render();
+    const parent = canvas.parentElement;
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(render);
+      ro.observe(parent);
+      return () => ro.disconnect();
     }
+  }, [
+    baseBuffer,
+    tintedCanvas,
+    activeTransform,
+    project.edits,
+    project.calibration,
+    project.measurements,
+    project.frames,
+    baseW,
+    baseH,
+    scaleX,
+    scaleY,
+    draftStart,
+    cropDraft,
+    tool,
+    cam,
+  ]);
 
-    for (const m of project.measurements) {
-      const p1 = toScreen(m.x1, m.y1);
-      const p2 = toScreen(m.x2, m.y2);
-      const res = computeMeasurement(m.x1, m.y1, m.x2, m.y2, project.calibration, project.frames);
-      const text =
-        res.calibrated && res.value !== undefined
-          ? `${m.label}: ${res.value.toFixed(1)} ± ${res.sigma?.toFixed(1) ?? '0.0'} ${res.unit}`
-          : `${m.label}: ${Math.round(res.canvasPx)} px`;
-      ctx.save();
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-      ctx.fillStyle = '#f59e0b';
-      for (const pt of [p1, p2]) {
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.font = '600 11px "JetBrains Mono", monospace';
-      const tw = ctx.measureText(text).width + 10;
-      const mx = (p1.x + p2.x) * 0.5;
-      const my = (p1.y + p2.y) * 0.5;
-      ctx.fillStyle = 'rgba(9,13,22,0.85)';
-      ctx.fillRect(mx - tw * 0.5, my - 22, tw, 18);
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillText(text, mx - tw * 0.5 + 5, my - 9);
-      ctx.restore();
-    }
+  const screenToNormInStage = (clientX: number, clientY: number): Pt | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const { fit, ox, oy } = getStageMetrics(rect.width, rect.height);
+    const drawW = activeTransform.w * fit;
+    const drawH = activeTransform.h * fit;
+    if (drawW <= 0 || drawH <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left - ox) / drawW)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top - oy) / drawH)),
+    };
+  };
 
-    if (draftStart) {
-      const p1 = toScreen(draftStart.x, draftStart.y);
-      ctx.save();
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }, [imgEl, editTransform, project.edits, project.calibration, project.measurements, project.frames, baseW, baseH, scaleX, scaleY, draftStart]);
-
-  const handleStageClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
-    if (tool === 'none') return;
+  const commitTapPoint = (clientX: number, clientY: number) => {
+    if (tool !== 'calibrate' && tool !== 'measure') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const cw = rect.width;
-    const ch = rect.height;
-    const fit = Math.min((cw - 24) / editTransform.w, (ch - 24) / editTransform.h);
-    const ox = (cw - editTransform.w * fit) * 0.5;
-    const oy = (ch - editTransform.h * fit) * 0.5;
-    const ex = (ev.clientX - rect.left - ox) / fit;
-    const ey = (ev.clientY - rect.top - oy) / fit;
-    const canvasPt = mapExportToCanvasPoint({ x: ex, y: ey }, scaleX, scaleY, editTransform);
+    const { fit, ox, oy } = getStageMetrics(rect.width, rect.height);
+    const ex = (clientX - rect.left - ox) / fit;
+    const ey = (clientY - rect.top - oy) / fit;
+    const canvasPt = mapExportToCanvasPoint({ x: ex, y: ey }, scaleX, scaleY, activeTransform);
 
     if (!draftStart) {
       setDraftStart(canvasPt);
@@ -236,15 +469,131 @@ export const EditorPanel: React.FC<Props> = ({
     }
   };
 
+  const handlePointerDown = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture(ev.pointerId);
+    pointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      gestureRef.current = {
+        moved: true,
+        pinching: true,
+        startPt: { x: ev.clientX, y: ev.clientY },
+        lastPinchDist: dist,
+        startCam: cam,
+      };
+      return;
+    }
+
+    if (tool === 'crop') {
+      const norm = screenToNormInStage(ev.clientX, ev.clientY);
+      if (norm) setCropDraft({ start: norm, end: norm });
+    }
+
+    gestureRef.current = {
+      moved: false,
+      pinching: false,
+      startPt: { x: ev.clientX, y: ev.clientY },
+      lastPinchDist: 0,
+      startCam: cam,
+    };
+  };
+
+  const handlePointerMove = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!pointersRef.current.has(ev.pointerId)) return;
+    pointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const g = gestureRef.current;
+    const canvas = canvasRef.current;
+    if (!g || !canvas) return;
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (g.lastPinchDist > 0 && dist > 0) {
+        const factor = dist / g.lastPinchDist;
+        setCam((c) => ({ ...c, zoom: Math.max(0.8, Math.min(8, c.zoom * factor)) }));
+      }
+      g.lastPinchDist = dist;
+      g.pinching = true;
+      g.moved = true;
+      return;
+    }
+
+    const dx = ev.clientX - g.startPt.x;
+    const dy = ev.clientY - g.startPt.y;
+    if (Math.hypot(dx, dy) > 5) {
+      g.moved = true;
+    }
+
+    if (tool === 'crop' && cropDraft) {
+      const norm = screenToNormInStage(ev.clientX, ev.clientY);
+      if (norm) setCropDraft((d) => (d ? { ...d, end: norm } : null));
+      return;
+    }
+
+    if (tool === 'none' && g.moved) {
+      const rect = canvas.getBoundingClientRect();
+      const { fit } = getStageMetrics(rect.width, rect.height);
+      setCam({
+        ...g.startCam,
+        cx: Math.max(0.05, Math.min(0.95, g.startCam.cx - dx / Math.max(1, activeTransform.w * fit))),
+        cy: Math.max(0.05, Math.min(0.95, g.startCam.cy - dy / Math.max(1, activeTransform.h * fit))),
+      });
+    }
+  };
+
+  const handlePointerEnd = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (canvas?.hasPointerCapture?.(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
+    }
+    const hadPointer = pointersRef.current.has(ev.pointerId);
+    pointersRef.current.delete(ev.pointerId);
+    const g = gestureRef.current;
+
+    if (pointersRef.current.size === 0) {
+      if (tool === 'crop' && cropDraft && g && !g.pinching) {
+        const x = Math.min(cropDraft.start.x, cropDraft.end.x);
+        const y = Math.min(cropDraft.start.y, cropDraft.end.y);
+        const w = Math.abs(cropDraft.end.x - cropDraft.start.x);
+        const h = Math.abs(cropDraft.end.y - cropDraft.start.y);
+        setCropDraft(null);
+        if (w >= 0.05 && h >= 0.05) {
+          onUpdateEdits(
+            {
+              ...project.edits,
+              crop: {
+                x: Math.round(x * 1000) / 1000,
+                y: Math.round(y * 1000) / 1000,
+                w: Math.round(w * 1000) / 1000,
+                h: Math.round(h * 1000) / 1000,
+              },
+            },
+            true
+          );
+          setTool('none');
+        }
+      } else if (hadPointer && ev.type === 'pointerup' && g && !g.moved && !g.pinching) {
+        commitTapPoint(ev.clientX, ev.clientY);
+      }
+      gestureRef.current = null;
+    } else if (pointersRef.current.size < 2 && g) {
+      g.lastPinchDist = 0;
+    }
+  };
+
   const patchColor = (k: keyof ProjectEdits['color'], val: number) => {
     onUpdateEdits({ ...project.edits, color: { ...project.edits.color, [k]: val } }, true);
   };
 
   return (
-    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+    <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-12">
       {/* Left/Main Interactive Preview */}
-      <div className="lg:col-span-8 flex flex-col min-h-[280px] bg-slate-100 dark:bg-[#070b12]">
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
+      <div className="lg:col-span-8 flex flex-col h-[52dvh] min-h-[270px] lg:h-auto lg:min-h-0 shrink-0 bg-slate-100 dark:bg-[#070b12]">
+        <div className="px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -274,9 +623,59 @@ export const EditorPanel: React.FC<Props> = ({
               <FlipVertical className="w-3.5 h-3.5" />
               <span>{dict.flipV}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftStart(null);
+                setCropDraft(null);
+                setTool(tool === 'crop' ? 'none' : 'crop');
+              }}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs ${
+                tool === 'crop' || project.edits.crop
+                  ? 'border-sky-500 bg-sky-500/10 text-sky-500'
+                  : 'border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              <Crop className="w-3.5 h-3.5" />
+              <span>{dict.cropTool}</span>
+            </button>
+            {project.edits.crop && (
+              <button
+                type="button"
+                onClick={() => onUpdateEdits({ ...project.edits, crop: undefined }, true)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                <span>{dict.clearCrop}</span>
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Zoom out"
+              onClick={() => setCam((c) => ({ ...c, zoom: Math.max(0.8, c.zoom * 0.8) }))}
+              className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in"
+              onClick={() => setCam((c) => ({ ...c, zoom: Math.min(8, c.zoom * 1.25) }))}
+              className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            {cam.zoom !== 1 && (
+              <button
+                type="button"
+                onClick={() => setCam({ zoom: 1, cx: 0.5, cy: 0.5 })}
+                className="rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs"
+              >
+                {dict.resetView}
+              </button>
+            )}
             <button
               type="button"
               disabled={!canUndo}
@@ -310,37 +709,61 @@ export const EditorPanel: React.FC<Props> = ({
           <canvas
             ref={canvasRef}
             data-testid="edit-stage-canvas"
-            onClick={handleStageClick}
-            className={`w-full h-full block ${tool === 'none' ? 'cursor-default' : 'cursor-crosshair'}`}
+            data-preview-w={baseBuffer?.w ?? 0}
+            data-preview-h={baseBuffer?.h ?? 0}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            onWheel={(e) => {
+              e.preventDefault();
+              setCam((c) => ({ ...c, zoom: Math.max(0.8, Math.min(8, c.zoom * (e.deltaY < 0 ? 1.15 : 0.87))) }));
+            }}
+            style={{ touchAction: 'none' }}
+            className={`w-full h-full block ${tool === 'none' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
           />
+          {previewLoading && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100/80 dark:bg-[#070b12]/80 text-xs text-slate-600 dark:text-slate-300">
+              <Loader2 className="w-5 h-5 animate-spin text-sky-500" />
+              <span>{dict.loadingPreview}</span>
+            </div>
+          )}
+          {!previewLoading && previewError && (
+            <div className="absolute inset-0 flex items-center justify-center p-4 text-xs text-red-600 dark:text-red-400">
+              {previewError}
+            </div>
+          )}
           {tool !== 'none' && (
-            <div className="absolute top-3 start-3 rounded-md bg-black/80 text-white px-3 py-1.5 text-xs">
-              {draftStart
-                ? (lang === 'ar' ? 'انقر نقطة النهاية' : 'Click second endpoint')
-                : (lang === 'ar' ? 'انقر نقطة البداية' : 'Click first endpoint')}
+            <div className="pointer-events-none absolute top-3 start-3 rounded-md bg-black/80 text-white px-3 py-1.5 text-xs">
+              {tool === 'crop'
+                ? dict.cropHint
+                : draftStart
+                  ? dict.clickSecondPoint
+                  : dict.clickFirstPoint}
             </div>
           )}
         </div>
       </div>
 
       {/* Right Edit & Measurement Controls */}
-      <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] overflow-y-auto p-4 space-y-5">
+      <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] lg:overflow-y-auto p-4 space-y-5 shrink-0">
         <div className="space-y-3">
           <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">{dict.editsColor}</h3>
           {(
             [
-              { key: 'exposure', label: 'Exposure (EV)', min: -1.5, max: 1.5, step: 0.05 },
-              { key: 'contrast', label: 'Contrast', min: -0.4, max: 0.4, step: 0.02 },
-              { key: 'saturation', label: 'Saturation', min: -0.8, max: 0.8, step: 0.04 },
-              { key: 'temperature', label: 'Temperature', min: -0.35, max: 0.35, step: 0.02 },
-              { key: 'highlights', label: 'Highlights', min: -0.6, max: 0.6, step: 0.04 },
-              { key: 'shadows', label: 'Shadows', min: -0.6, max: 0.6, step: 0.04 },
+              { key: 'exposure', label: dict.exposureLabel, min: -1.5, max: 1.5, step: 0.05 },
+              { key: 'contrast', label: dict.contrastLabel, min: -0.4, max: 0.4, step: 0.02 },
+              { key: 'saturation', label: dict.saturationLabel, min: -0.8, max: 0.8, step: 0.04 },
+              { key: 'temperature', label: dict.temperatureLabel, min: -0.35, max: 0.35, step: 0.02 },
+              { key: 'tint', label: dict.tintLabel, min: -0.35, max: 0.35, step: 0.02 },
+              { key: 'highlights', label: dict.highlightsLabel, min: -0.6, max: 0.6, step: 0.04 },
+              { key: 'shadows', label: dict.shadowsLabel, min: -0.6, max: 0.6, step: 0.04 },
             ] as const
           ).map((s) => (
             <label key={s.key} className="block space-y-1 text-xs">
-              <div className="flex justify-between font-mono tabular-nums text-slate-500">
+              <div className="flex justify-between tabular-nums text-slate-500">
                 <span>{s.label}</span>
-                <span>{fmtNum(project.edits.color[s.key], 2)}</span>
+                <span dir="ltr" className="font-mono">{fmtNum(project.edits.color[s.key], 2)}</span>
               </div>
               <input
                 type="range"
@@ -355,9 +778,9 @@ export const EditorPanel: React.FC<Props> = ({
           ))}
 
           <label className="block space-y-1 text-xs pt-1">
-            <div className="flex justify-between font-mono tabular-nums text-slate-500">
+            <div className="flex justify-between tabular-nums text-slate-500">
               <span>{dict.straighten}</span>
-              <span>{fmtNum(project.edits.angle, 1)}°</span>
+              <span dir="ltr" className="font-mono">{fmtNum(project.edits.angle, 1)}°</span>
             </div>
             <input
               type="range"
@@ -397,6 +820,7 @@ export const EditorPanel: React.FC<Props> = ({
               type="button"
               onClick={() => {
                 setDraftStart(null);
+                setCropDraft(null);
                 setTool(tool === 'calibrate' ? 'none' : 'calibrate');
               }}
               className={`flex-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
@@ -412,13 +836,14 @@ export const EditorPanel: React.FC<Props> = ({
               type="text"
               value={measureLabel}
               onChange={(e) => setMeasureLabel(e.target.value)}
-              placeholder={lang === 'ar' ? 'تسمية القياس' : 'Label (e.g. Medallion width)'}
+              placeholder={dict.measurePlaceholder}
               className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1 text-xs"
             />
             <button
               type="button"
               onClick={() => {
                 setDraftStart(null);
+                setCropDraft(null);
                 setTool(tool === 'measure' ? 'none' : 'measure');
               }}
               className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
@@ -441,7 +866,7 @@ export const EditorPanel: React.FC<Props> = ({
                   >
                     <div className="min-w-0">
                       <div className="font-medium truncate">{m.label}</div>
-                      <div className="font-mono tabular-nums text-slate-500">
+                      <div dir="ltr" className="font-mono tabular-nums text-slate-500">
                         {res.calibrated && res.value !== undefined
                           ? `${res.value.toFixed(1)} ± ${res.sigma?.toFixed(1) ?? '0.0'} ${res.unit}`
                           : `${Math.round(res.canvasPx)} px`}
@@ -449,7 +874,7 @@ export const EditorPanel: React.FC<Props> = ({
                     </div>
                     <button
                       type="button"
-                      aria-label={`Delete ${m.label}`}
+                      aria-label={`${dict.deleteLabel} ${m.label}`}
                       onClick={() => onUpdateMeasurements(project.measurements.filter((x) => x.id !== m.id))}
                       className="p-1 text-slate-400 hover:text-red-500"
                     >

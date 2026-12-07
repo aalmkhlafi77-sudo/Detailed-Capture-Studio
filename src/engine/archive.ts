@@ -422,10 +422,16 @@ function escapeHtmlAttr(s: string): string {
 }
 
 function buildStandaloneGalleryHtml(opts: StandaloneGalleryOptions): string {
-  const dir = opts.defaultLang === 'ar' ? 'rtl' : 'ltr';
+  const isAr = opts.defaultLang === 'ar';
+  const dir = isAr ? 'rtl' : 'ltr';
   const themeClass = opts.defaultTheme === 'dark' ? 'dc-dark' : 'dc-light';
   const safeTitle = escapeHtmlAttr(opts.title);
   const safeSub = escapeHtmlAttr(opts.subtitle);
+  const fitLabel = isAr ? 'ملاءمة' : 'Fit';
+  const measureLabel = isAr ? 'القياسات' : 'Measure';
+  const fullLabel = isAr ? 'ملء الشاشة' : 'Fullscreen';
+  const zoomOutAria = isAr ? 'تصغير' : 'Zoom out';
+  const zoomInAria = isAr ? 'تكبير' : 'Zoom in';
   return `<!doctype html>
 <html lang="${opts.defaultLang}" dir="${dir}" class="${themeClass}">
 <head>
@@ -442,13 +448,13 @@ function buildStandaloneGalleryHtml(opts: StandaloneGalleryOptions): string {
         <p id="dc-subtitle">${safeSub}</p>
       </div>
       <div class="dc-actions">
-        <span id="dc-zoom-readout" class="dc-mono">100%</span>
-        <button id="dc-btn-out" type="button" aria-label="Zoom out">-</button>
-        <button id="dc-btn-in" type="button" aria-label="Zoom in">+</button>
-        <button id="dc-btn-fit" type="button">Fit</button>
-        <button id="dc-btn-100" type="button">100%</button>
-        <button id="dc-btn-measure" type="button" hidden>Measure</button>
-        <button id="dc-btn-full" type="button">Fullscreen</button>
+        <span id="dc-zoom-readout" class="dc-mono" dir="ltr">100%</span>
+        <button id="dc-btn-out" type="button" aria-label="${zoomOutAria}">-</button>
+        <button id="dc-btn-in" type="button" aria-label="${zoomInAria}">+</button>
+        <button id="dc-btn-fit" type="button">${fitLabel}</button>
+        <button id="dc-btn-100" type="button" dir="ltr">100%</button>
+        <button id="dc-btn-measure" type="button" hidden>${measureLabel}</button>
+        <button id="dc-btn-full" type="button">${fullLabel}</button>
       </div>
     </header>
     <main class="dc-stage-wrap">
@@ -483,7 +489,7 @@ button[aria-pressed="true"]{background:#0284c7;color:#fff;border-color:#0284c7}
 .dc-stage-wrap{position:relative;flex:1;overflow:hidden;touch-action:none}
 #dc-canvas{display:block;width:100%;height:100%;cursor:grab}
 #dc-canvas:active{cursor:grabbing}
-.dc-minimap{position:absolute;right:14px;bottom:14px;width:128px;border:1px solid rgba(148,163,184,.35);border-radius:8px;overflow:hidden;background:rgba(9,13,22,.72);pointer-events:none}
+.dc-minimap{position:absolute;inset-inline-end:14px;bottom:14px;width:128px;border:1px solid rgba(148,163,184,.35);border-radius:8px;overflow:hidden;background:rgba(9,13,22,.72);pointer-events:none}
 .dc-minimap img{display:block;width:100%;height:auto;opacity:.85}
 .dc-mini-box{position:absolute;border:1.5px solid #38bdf8;background:rgba(56,189,248,.16)}
 @media(max-width:640px){.dc-title-wrap p{display:none}.dc-minimap{width:92px}}

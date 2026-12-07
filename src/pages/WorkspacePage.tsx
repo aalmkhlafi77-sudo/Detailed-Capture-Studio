@@ -94,14 +94,14 @@ const FrameThumbRow: React.FC<{
         </div>
         <div className="text-[11px] font-mono tabular-nums text-slate-500 truncate">
           {frame.role === 'overview' ? (
-            <span className={statusColor}>{fmtDims(frame.meta.width, frame.meta.height)}</span>
+            <span className={statusColor}><bdi dir="ltr">{fmtDims(frame.meta.width, frame.meta.height)}</bdi></span>
           ) : (
             <>
               <span className={statusColor}>{translateStatus(status, lang)}</span>
               {frame.reg?.effGain !== undefined && (
-                <span> · {fmtNum(frame.reg.effGain, 1)}x</span>
+                <span> · <bdi dir="ltr">{fmtNum(frame.reg.effGain, 1)}x</bdi></span>
               )}
-              {!frame.included && <span> · Off</span>}
+              {!frame.included && <span> · {getDict(lang).excludedTag}</span>}
             </>
           )}
         </div>
@@ -143,6 +143,27 @@ export const WorkspacePage: React.FC<Props> = ({
   // Mobile responsive drawers
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth >= 1024) {
+        setLeftDrawerOpen(false);
+        setRightDrawerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !cameraOpen && !exportOpen) {
+        setLeftDrawerOpen(false);
+        setRightDrawerOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [cameraOpen, exportOpen]);
 
   // Edit undo/redo history flags
   const [canUndo, setCanUndo] = useState(false);
@@ -258,37 +279,50 @@ export const WorkspacePage: React.FC<Props> = ({
     const added: FrameRecord[] = [];
     for (const file of arr) {
       try {
-        const { frame, warnings } = await ingestFrameFile(project.id, file, 'closeup', hint);
+        const { frame, warnings } = await ingestFrameFile(project.id, file, 'closeup', hint, lang);
         added.push(frame);
         warnings.forEach((w) => onToast('warning', w));
       } catch (err) {
-        onToast('error', err instanceof Error ? err.message : `Failed to add ${file.name}`);
+        onToast('error', err instanceof Error ? err.message : `${lang === 'ar' ? 'تعذر إضافة' : 'Failed to add'} ${file.name}`);
       }
     }
     if (added.length > 0) {
       const next = await persist({ ...project, frames: [...project.frames, ...added] });
       setSelectedFrameId(added[added.length - 1].id);
-      onToast('success', `Added ${added.length} close-up photo(s).`);
+      onToast(
+        'success',
+        lang === 'ar' ? `${added.length} ${dict.addedCloseupsMsg}` : `Added ${added.length} close-up photo(s).`
+      );
       void next;
     }
   };
 
   const handleLoadSampleSet = async () => {
+    setLeftDrawerOpen(false);
     try {
       const { closeups: sampleFiles } = await generateSampleDataset(true);
       await handleAddFiles(sampleFiles);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to generate samples.');
+      onToast(
+        'error',
+        err instanceof Error ? err.message : lang === 'ar' ? 'تعذر إنشاء عينات التجربة.' : 'Failed to generate samples.'
+      );
     }
   };
 
   const handleRegister = async () => {
+    setLeftDrawerOpen(false);
     if (!ovFrame || closeups.length === 0) {
       onToast('warning', lang === 'ar' ? 'أضف لقطات قريبة أولاً.' : 'Add at least one close-up frame first.');
       return;
     }
     try {
-      setProgress({ stage: 'Preparing images', stageIndex: 1, totalStages: 9, fraction: 0.02 });
+      setProgress({
+        stage: lang === 'ar' ? 'تهيئة الصور للتحليل' : 'Preparing images',
+        stageIndex: 1,
+        totalStages: 9,
+        fraction: 0.02,
+      });
       const res = await engineBridge.registerProject(
         project,
         (p) => setProgress(p),
@@ -308,9 +342,9 @@ export const WorkspacePage: React.FC<Props> = ({
       });
       onToast('success', lang === 'ar' ? 'اكتمل التحليل والمحاذاة.' : 'Analysis and registration complete.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Registration failed';
+      const msg = err instanceof Error ? err.message : lang === 'ar' ? 'فشلت المحاذاة.' : 'Registration failed';
       if (msg === 'JOB_CANCELLED') {
-        onToast('info', 'Job cancelled.');
+        onToast('info', dict.jobCancelledMsg);
       } else {
         onToast('error', msg);
       }
@@ -321,6 +355,7 @@ export const WorkspacePage: React.FC<Props> = ({
   };
 
   const handleFuse = async (projOverride?: ProjectRecord) => {
+    setLeftDrawerOpen(false);
     const targetProj = projOverride ?? project;
     const readyCount = targetProj.frames.filter(
       (f) => f.role === 'closeup' && !f.removed && f.included && (f.reg?.status === 'verified' || f.reg?.status === 'manual')
@@ -331,7 +366,12 @@ export const WorkspacePage: React.FC<Props> = ({
     }
     try {
       const inputHash = computeInputHash(targetProj.frames, targetProj.edits.overrides, targetProj.settings);
-      setProgress({ stage: 'Starting fusion', stageIndex: 6, totalStages: 9, fraction: 0.02 });
+      setProgress({
+        stage: lang === 'ar' ? 'بدء الدمج البصري' : 'Starting fusion',
+        stageIndex: 6,
+        totalStages: 9,
+        fraction: 0.02,
+      });
       const bundle = await engineBridge.fuseProject(
         targetProj,
         inputHash,
@@ -341,11 +381,11 @@ export const WorkspacePage: React.FC<Props> = ({
       const committed = await commitFusionResultAtomic(targetProj, bundle.manifest, bundle.tiles);
       onProjectUpdated(committed);
       setMode('viewer');
-      onToast('success', `${bundle.manifest.width}×${bundle.manifest.height} px pyramid built.`);
+      onToast('success', `${bundle.manifest.width}×${bundle.manifest.height} ${dict.pyramidBuiltSuffix}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Fusion failed';
+      const msg = err instanceof Error ? err.message : lang === 'ar' ? 'فشل الدمج.' : 'Fusion failed';
       if (msg === 'JOB_CANCELLED') {
-        onToast('info', 'Fusion cancelled.');
+        onToast('info', dict.fusionCancelledMsg);
       } else {
         onToast('error', msg);
       }
@@ -357,7 +397,12 @@ export const WorkspacePage: React.FC<Props> = ({
 
   const handleManualApply = async (frameId: string, pairs: ManualPair[], refine: boolean) => {
     try {
-      setProgress({ stage: 'Applying manual alignment', stageIndex: 4, totalStages: 9, fraction: 0.5 });
+      setProgress({
+        stage: lang === 'ar' ? 'تطبيق المحاذاة اليدوية' : 'Applying manual alignment',
+        stageIndex: 4,
+        totalStages: 9,
+        fraction: 0.5,
+      });
       const { reg, coverage } = await engineBridge.applyManualAlignment(project, frameId, pairs, refine, (p) =>
         setProgress(p)
       );
@@ -366,9 +411,9 @@ export const WorkspacePage: React.FC<Props> = ({
       );
       await persist({ ...project, status: 'registered', frames: nextFrames, coverage });
       setMode('coverage');
-      onToast('success', 'Manual alignment applied.');
+      onToast('success', dict.manualAppliedMsg);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Manual alignment failed');
+      onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشلت المحاذاة اليدوية.' : 'Manual alignment failed');
     } finally {
       setProgress(null);
     }
@@ -446,13 +491,28 @@ export const WorkspacePage: React.FC<Props> = ({
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => {
+              setLeftDrawerOpen(false);
+              onBack();
+            }}
             className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
             <span>{dict.backToProjects}</span>
           </button>
-          <span className="text-xs font-semibold truncate max-w-[140px]">{project.name}</span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-semibold truncate max-w-[130px]">{project.name}</span>
+            {leftDrawerOpen && (
+              <button
+                type="button"
+                onClick={() => setLeftDrawerOpen(false)}
+                aria-label={dict.closePanel}
+                className="p-1 rounded lg:hidden text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
@@ -462,7 +522,7 @@ export const WorkspacePage: React.FC<Props> = ({
             <input
               type="file"
               multiple
-              accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff"
+              accept="image/jpeg,image/png,image/webp,image/tiff,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.tif,.tiff,.heic,.heif"
               className="sr-only"
               onChange={(e) => {
                 if (e.target.files) void handleAddFiles(e.target.files);
@@ -474,6 +534,7 @@ export const WorkspacePage: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setTargetGap(null);
+              setLeftDrawerOpen(false);
               setCameraOpen(true);
             }}
             className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
@@ -501,7 +562,10 @@ export const WorkspacePage: React.FC<Props> = ({
               frame={ovFrame}
               selected={selectedFrame?.id === ovFrame.id}
               lang={lang}
-              onSelect={() => setSelectedFrameId(ovFrame.id)}
+              onSelect={() => {
+                setSelectedFrameId(ovFrame.id);
+                setLeftDrawerOpen(false);
+              }}
             />
           </div>
         )}
@@ -580,8 +644,8 @@ export const WorkspacePage: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setRightDrawerOpen(false)}
-            aria-label={dict.cancel}
-            className="p-1 rounded lg:hidden"
+            aria-label={dict.closePanel}
+            className="p-1 rounded lg:hidden text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>
@@ -597,7 +661,8 @@ export const WorkspacePage: React.FC<Props> = ({
               {selectedFrame.name}
             </div>
             <div className="font-mono tabular-nums text-slate-500">
-              {fmtDims(selectedFrame.meta.width, selectedFrame.meta.height)} · {fmtBytes(selectedFrame.meta.fileSize)}
+              <bdi dir="ltr">{fmtDims(selectedFrame.meta.width, selectedFrame.meta.height)}</bdi> ·{' '}
+              <bdi dir="ltr">{fmtBytes(selectedFrame.meta.fileSize)}</bdi>
             </div>
             {selectedFrame.meta.exif.model && (
               <div className="text-slate-500 truncate">
@@ -613,14 +678,19 @@ export const WorkspacePage: React.FC<Props> = ({
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
               <div className="flex justify-between font-mono tabular-nums">
                 <span className="text-slate-500">{dict.focusSharpness}</span>
-                <span>
-                  {selectedFrame.quality.sharpSigma > 0 ? `${fmtNum(selectedFrame.quality.sharpSigma, 2)} px` : 'N/A'}
-                </span>
+                <bdi dir="ltr">
+                  {selectedFrame.quality.sharpSigma > 0
+                    ? `${fmtNum(selectedFrame.quality.sharpSigma, 2)} px`
+                    : lang === 'ar'
+                      ? 'غير متاح'
+                      : 'N/A'}
+                </bdi>
               </div>
               <div className="flex justify-between font-mono tabular-nums">
                 <span className="text-slate-500">{dict.exposureLuma}</span>
                 <span>
-                  {fmtPct(selectedFrame.quality.meanLuma, 0)} · Glare {fmtPct(selectedFrame.quality.glareFrac, 1)}
+                  <bdi dir="ltr">{fmtPct(selectedFrame.quality.meanLuma, 0)}</bdi> ·{' '}
+                  {lang === 'ar' ? 'وهج' : 'Glare'} <bdi dir="ltr">{fmtPct(selectedFrame.quality.glareFrac, 1)}</bdi>
                 </span>
               </div>
             </div>
@@ -630,14 +700,14 @@ export const WorkspacePage: React.FC<Props> = ({
           {selectedFrame.role === 'closeup' && selectedFrame.reg && (
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Status</span>
+                <span className="text-slate-500">{lang === 'ar' ? 'الحالة' : 'Status'}</span>
                 <span className="font-semibold">{translateStatus(selectedFrame.reg.status, lang)}</span>
               </div>
 
               {selectedFrame.reg.effGain !== undefined && (
                 <div className="flex justify-between font-mono tabular-nums">
                   <span className="text-slate-500">{dict.detailGainLabel}</span>
-                  <span>{fmtNum(selectedFrame.reg.effGain, 2)}x</span>
+                  <bdi dir="ltr">{fmtNum(selectedFrame.reg.effGain, 2)}x</bdi>
                 </div>
               )}
               {selectedFrame.reg.rmsPx !== undefined && selectedFrame.reg.rmsPx > 0 && (
@@ -759,19 +829,30 @@ export const WorkspacePage: React.FC<Props> = ({
       className="flex-1 flex flex-col min-h-0 relative"
     >
       {/* Mode & Drawer Bar */}
-      <div className="px-3 lg:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex items-center justify-between gap-2 overflow-x-auto">
+      <div className="px-2.5 lg:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 lg:hidden shrink-0">
           <button
             type="button"
-            onClick={() => setLeftDrawerOpen((v) => !v)}
-            aria-label="Toggle frames drawer"
-            className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+            onClick={() => {
+              setRightDrawerOpen(false);
+              setLeftDrawerOpen((v) => !v);
+            }}
+            aria-label={dict.openFramesDrawer}
+            aria-expanded={leftDrawerOpen}
+            className={`p-1.5 rounded-md border ${
+              leftDrawerOpen
+                ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'border-slate-300 dark:border-slate-700'
+            }`}
           >
             <PanelLeft className="w-4 h-4" />
           </button>
         </div>
 
-        <nav aria-label="Workspace modes" className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0">
+        <nav
+          aria-label="Workspace modes"
+          className="flex-1 min-w-0 flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto"
+        >
           {(
             [
               { id: 'coverage', label: dict.modeCoverage },
@@ -785,7 +866,11 @@ export const WorkspacePage: React.FC<Props> = ({
             <button
               key={m.id}
               type="button"
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                setMode(m.id);
+                setLeftDrawerOpen(false);
+                setRightDrawerOpen(false);
+              }}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 mode === m.id
                   ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
@@ -797,12 +882,20 @@ export const WorkspacePage: React.FC<Props> = ({
           ))}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0 lg:hidden">
+        <div className="flex items-center gap-1.5 shrink-0 lg:hidden">
           <button
             type="button"
-            onClick={() => setRightDrawerOpen((v) => !v)}
-            aria-label="Toggle frame inspector"
-            className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+            onClick={() => {
+              setLeftDrawerOpen(false);
+              setRightDrawerOpen((v) => !v);
+            }}
+            aria-label={dict.openInspectorDrawer}
+            aria-expanded={rightDrawerOpen}
+            className={`p-1.5 rounded-md border ${
+              rightDrawerOpen
+                ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'border-slate-300 dark:border-slate-700'
+            }`}
           >
             <PanelRight className="w-4 h-4" />
           </button>
@@ -846,7 +939,7 @@ export const WorkspacePage: React.FC<Props> = ({
             </div>
             <button
               type="button"
-              aria-label="Close frames drawer"
+              aria-label={dict.closePanel}
               onClick={() => setLeftDrawerOpen(false)}
               className="flex-1 bg-black/40"
             />
@@ -930,7 +1023,7 @@ export const WorkspacePage: React.FC<Props> = ({
           <div className="fixed inset-0 z-40 lg:hidden flex justify-end">
             <button
               type="button"
-              aria-label="Close inspector drawer"
+              aria-label={dict.closePanel}
               onClick={() => setRightDrawerOpen(false)}
               className="flex-1 bg-black/40"
             />
@@ -970,9 +1063,20 @@ export const WorkspacePage: React.FC<Props> = ({
         ) : (
           <div className="flex items-center justify-between w-full gap-4 text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
             <span className="truncate">
-              {verifiedCount}/{closeups.length} {dict.status_verified}
-              {project.coverage ? ` · ${fmtPct(project.coverage.coveredFrac, 1)} covered` : ''}
-              {project.result ? ` · ${fmtDims(project.result.width, project.result.height)} (${fmtNum(project.result.stats.estimatedDetailMP, 1)} detail MP)` : ''}
+              <bdi dir="ltr">{verifiedCount}/{closeups.length}</bdi> {dict.status_verified}
+              {project.coverage ? (
+                <>
+                  {' · '}
+                  <bdi dir="ltr">{fmtPct(project.coverage.coveredFrac, 1)}</bdi> {dict.coveredWord}
+                </>
+              ) : null}
+              {project.result ? (
+                <>
+                  {' · '}
+                  <bdi dir="ltr">{fmtDims(project.result.width, project.result.height)}</bdi> (
+                  <bdi dir="ltr">{fmtNum(project.result.stats.estimatedDetailMP, 1)}</bdi> {dict.detailMpWord})
+                </>
+              ) : null}
             </span>
             <span
               className={`inline-flex items-center gap-1 shrink-0 ${
@@ -999,7 +1103,7 @@ export const WorkspacePage: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleManualSave}
-                  className="ml-1 rounded border border-amber-500/50 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-amber-500/10"
+                  className="ms-1 rounded border border-amber-500/50 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-amber-500/10"
                 >
                   {dict.saveNow}
                 </button>
