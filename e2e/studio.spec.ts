@@ -219,6 +219,7 @@ test('export dialog opens from the workspace and lists all export kinds honestly
   await page.locator('input[accept*="dcap.zip"]').setInputFiles(archivePath);
   await expect(page.getByText(/E2E Textured Rug imported/i)).toBeVisible();
   await expect(page.getByText('closeup1.png').first()).toBeAttached();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
   await expect(page.getByTestId('osd-viewer')).toBeVisible();
 });

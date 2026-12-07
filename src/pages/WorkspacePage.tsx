@@ -131,9 +131,13 @@ export const WorkspacePage: React.FC<Props> = ({
   const [targetGap, setTargetGap] = useState<CoverageGap | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const lastExportSignal = useRef(exportSignal);
 
   useEffect(() => {
-    if (exportSignal > 0) setExportOpen(true);
+    if (exportSignal !== lastExportSignal.current) {
+      lastExportSignal.current = exportSignal;
+      setExportOpen(true);
+    }
   }, [exportSignal]);
 
   // Mobile responsive drawers
