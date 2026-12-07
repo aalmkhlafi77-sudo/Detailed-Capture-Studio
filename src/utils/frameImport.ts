@@ -1,5 +1,5 @@
 // File ingestion utility: binary metadata parsing, thumbnail creation, and quality analysis.
-import { parseImageMetadata, sanitizeFilename } from '../engine/exif';
+import { MAX_IMPORT_PIXELS, parseImageMetadata, sanitizeFilename } from '../engine/exif';
 import { applyOrientationRGBA } from '../engine/geom';
 import { engineBridge } from '../engine/EngineBridge';
 import { putBlob } from '../storage/opfs';
@@ -57,7 +57,7 @@ const TAIL_PROBE_BYTES = 64 * 1024;
  * 100 MP RGBA = ~400 MB of pixel data; beyond this the worker decode would risk
  * OOM, so the file is rejected up-front with a clear message.
  */
-export const MAX_IMPORT_PIXELS = 100_000_000;
+export { MAX_IMPORT_PIXELS } from '../engine/exif';
 
 export async function inspectImageFile(file: File): Promise<{
   meta: ImageMeta;

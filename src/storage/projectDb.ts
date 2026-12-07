@@ -154,7 +154,8 @@ export function computeInputHash(
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-export async function saveProject(project: ProjectRecord): Promise<ProjectRecord> {
+export async function saveProject(project: ProjectRecord, signal?: AbortSignal): Promise<ProjectRecord> {
+  signal?.throwIfAborted();
   const entries = await listStorageEntries(`projects/${project.id}`);
   const storageBytes = entries.reduce((acc, e) => acc + e.size, 0);
   const currentHash = computeInputHash(project.frames, project.edits.overrides, project.settings);
@@ -170,11 +171,22 @@ export async function saveProject(project: ProjectRecord): Promise<ProjectRecord
   };
 
   const db = await openDb();
+  signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
     tx.objectStore(STORE_PROJECTS).put(toStore);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to save project'));
+    const abort = () => {
+      try { tx.abort(); } catch { /* The transaction has already settled. */ }
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    tx.oncomplete = () => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    };
+    tx.onabort = () => {
+      signal?.removeEventListener('abort', abort);
+      reject(signal?.aborted ? signal.reason : tx.error ?? new Error('Failed to save project'));
+    };
   });
   return toStore;
 }

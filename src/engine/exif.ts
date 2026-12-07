@@ -378,3 +378,4 @@ export function parseImageMetadata(
 
   return base;
 }
+export const MAX_IMPORT_PIXELS = 100_000_000;

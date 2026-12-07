@@ -10,7 +10,8 @@ import {
   validateZipPlan,
 } from '../src/engine/archive';
 import { getProject, listProjects } from '../src/storage/projectDb';
-import { getBlob } from '../src/storage/opfs';
+import { getBlob, listStorageEntries } from '../src/storage/opfs';
+import { collectZipOutput, openProjectZip, zipExpansionLimit } from '../src/engine/archiveZipReader';
 
 // ---------------------------------------------------------------------------
 // A02: path safety must be segment-based (legit dotted names allowed)
@@ -38,7 +39,7 @@ test('isSafeZipPath allows legitimate names containing dots but blocks traversal
   assert.equal(isSafeZipPath('file:///etc/passwd'), false);
   assert.equal(isSafeZipPath('frames/CON.png'), false);
   assert.equal(isSafeZipPath('frames/sub/'), false); // directory entries handled separately
-  assert.equal(isSafeZipPath('a//b.png'), true); // collapses to safe a/b.png (no '..' segment)
+  assert.equal(isSafeZipPath('a//b.png'), false); // ambiguous separator sequences are rejected
   assert.equal(isSafeZipPath('a/./b.png'), false);
   assert.equal(isSafeZipPath(''), false);
   assert.equal(isSafeZipPath('a\0b.png'), false);
@@ -214,6 +215,116 @@ async function buildDcapZip(frameName: string, extra?: (zip: JSZip) => void): Pr
   extra?.(zip);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
+
+test('streamed backups written by JSZip retain UTF-8 names and original bytes', async () => {
+  const name = 'صورة..png';
+  const original = await buildDcapZip(name);
+  const legacy = await JSZip.loadAsync(await original.arrayBuffer());
+  const backup = await legacy.generateAsync({ type: 'blob', compression: 'DEFLATE', streamFiles: true });
+  const record = await importProjectArchiveZip(backup);
+  assert.equal(record.frames[0].name, name);
+  const restored = await getBlob(record.frames[0].blobKey);
+  assert.deepEqual(new Uint8Array(await restored!.arrayBuffer()), TINY_PNG);
+});
+
+test('empty and incomplete ZIP inputs are rejected without saving a project', async () => {
+  const before = await listProjects();
+  const empty = await new JSZip().generateAsync({ type: 'blob' });
+  await assert.rejects(importProjectArchiveZip(empty), /no files/);
+  await assert.rejects(importProjectArchiveZip(new Blob(['incomplete file'])), /End Of Central Directory/);
+  assert.deepEqual(await listProjects(), before);
+});
+
+test('archive entry count includes directory records', async () => {
+  const zip = new JSZip();
+  zip.folder('frames');
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const [directory] = parseZipCentralDirectory(bytes);
+  assert.throws(() => validateZipPlan(Array(16_001).fill(directory)), /too many entries/);
+});
+
+test('the 1000:1 ratio limit accepts its boundary and rejects the next byte', async () => {
+  const zip = new JSZip();
+  zip.file('project.json', '{}');
+  const [entry] = parseZipCentralDirectory(await zip.generateAsync({ type: 'uint8array' }));
+  const policyExample = { ...entry, method: 8, compressedSize: 2, uncompressedSize: 2_000 };
+  assert.equal(validateZipPlan([policyExample]).totalUncompressed, 2_000);
+  assert.throws(() => validateZipPlan([{ ...policyExample, uncompressedSize: 2_001 }]), /1000:1/);
+});
+
+test('plan rejects collisions after case and Unicode normalization', async () => {
+  const zip = new JSZip();
+  zip.file('frames/café.png', TINY_PNG);
+  zip.file('frames/CAFE\u0301.png', TINY_PNG);
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  assert.throws(() => validateZipPlan(parseZipCentralDirectory(bytes)), /duplicate\/conflicting/);
+});
+
+test('bounded output stops upstream as soon as a chunk exceeds the remaining budget', async () => {
+  let pulls = 0;
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      pulls++;
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  await assert.rejects(collectZipOutput(stream, 4), /output limit/);
+  assert.equal(pulls, 2);
+  assert.equal(cancelled, true);
+  assert.equal(zipExpansionLimit(7), 7_000);
+});
+
+test('real DEFLATE output is checked against an intentionally tiny budget', async () => {
+  const input = new Blob(['A short and ordinary sample of text for compression.']);
+  const compressed = input.stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const decoded = compressed.pipeThrough(new DecompressionStream('deflate-raw'));
+  await assert.rejects(collectZipOutput(decoded, 12), /output limit/);
+  const archive = await openProjectZip(await buildDcapZip('budget.png'));
+  await assert.rejects(archive.read('project.json', 12), /size limit/);
+});
+
+test('stored data must match its recorded checksum', async () => {
+  const zip = new JSZip();
+  zip.file('project.json', '{"name":"Check","frames":[]}');
+  const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+  bytes[30 + 'project.json'.length + 10] ^= 1;
+  const archive = await openProjectZip(new Blob([new Uint8Array(bytes)]));
+  await assert.rejects(archive.read('project.json'), /CRC disagrees/);
+});
+
+test('cancellation after staging a frame rolls back files and project metadata', async (t) => {
+  const controller = new AbortController();
+  const before = await listStorageEntries();
+  const beforeProjects = await listProjects();
+  const originalPut = IDBObjectStore.prototype.put;
+  t.mock.method(IDBObjectStore.prototype, 'put', function (this: IDBObjectStore, value: unknown) {
+    const request = originalPut.call(this, value);
+    if (this.name === 'blobs') this.transaction.addEventListener('complete', () => controller.abort());
+    return request;
+  });
+  await assert.rejects(importProjectArchiveZip(await buildDcapZip('cancel.png'), controller.signal), { name: 'AbortError' });
+  assert.equal(controller.signal.aborted, true);
+  assert.deepEqual(await listStorageEntries(), before);
+  assert.deepEqual(await listProjects(), beforeProjects);
+});
+
+test('storage failure after staging a frame rolls back both stores', async (t) => {
+  const before = await listStorageEntries();
+  const beforeProjects = await listProjects();
+  const originalPut = IDBObjectStore.prototype.put;
+  let savedBlobs = 0;
+  t.mock.method(IDBObjectStore.prototype, 'put', function (this: IDBObjectStore, value: unknown) {
+    if (this.name === 'blobs' && ++savedBlobs === 2) throw new DOMException('Test storage quota', 'QuotaExceededError');
+    return originalPut.call(this, value);
+  });
+  const backup = await buildDcapZip('quota.png', (zip) => zip.file('thumbs/frm_a.jpg', TINY_PNG));
+  await assert.rejects(importProjectArchiveZip(backup), { name: 'QuotaExceededError' });
+  assert.equal(savedBlobs, 2);
+  assert.deepEqual(await listStorageEntries(), before);
+  assert.deepEqual(await listProjects(), beforeProjects);
+});
 
 test('importProjectArchiveZip round-trips a project whose frame name contains dots', async () => {
   const before = (await listProjects()).length;

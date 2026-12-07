@@ -195,6 +195,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'frames'>('updated');
   const [deleteTarget, setDeleteTarget] = useState<ProjectRecord | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [archiveImport, setArchiveImport] = useState<AbortController | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -213,16 +214,23 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [projects, query, sortBy, lang]);
 
   const handleImportDcap = async (file?: File) => {
-    if (!file) return;
+    if (!file || archiveImport) return;
+    const controller = new AbortController();
+    setArchiveImport(controller);
     setBusyAction(true);
     try {
-      const imported = await importProjectArchiveZip(file);
+      const imported = await importProjectArchiveZip(file, controller.signal);
       await onProjectsChanged();
       onToast('success', `${imported.name} imported.`);
       onOpenProject(imported.id);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to import archive.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onToast('info', lang === 'ar' ? 'أُلغي استيراد النسخة الاحتياطية.' : 'Backup import cancelled.');
+      } else {
+        onToast('error', err instanceof Error ? err.message : 'Failed to import archive.');
+      }
     } finally {
+      setArchiveImport(null);
       setBusyAction(false);
     }
   };
@@ -281,9 +289,23 @@ export const HomePage: React.FC<HomePageProps> = ({
               accept=".zip,.dcap.zip,application/zip"
               className="sr-only"
               disabled={busyAction}
-              onChange={(e) => void handleImportDcap(e.target.files?.[0])}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                void handleImportDcap(file);
+              }}
             />
           </label>
+          {archiveImport && (
+            <button
+              type="button"
+              onClick={() => archiveImport.abort()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
+            >
+              <X className="w-3.5 h-3.5" />
+              {dict.cancel}
+            </button>
+          )}
         </div>
       </section>
 
