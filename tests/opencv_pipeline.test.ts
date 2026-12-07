@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getOpenCV } from '../src/engine/opencvLoader';
 import { analyzeQualityRGBA } from '../src/engine/quality';
-import { computeCoverageReport, runRegistrationPipeline, type DecodedFrameInput } from '../src/engine/registrar';
+import { computeCoverageReport, extractOrbFeatures, runRegistrationPipeline, type DecodedFrameInput } from '../src/engine/registrar';
 
 /** Deterministic high-contrast multi-scale textured raster for real OpenCV ORB testing in Node. */
 function sampleMasterScene(nx: number, ny: number): [number, number, number] {
@@ -129,4 +129,15 @@ test('OpenCV.js WASM loads and registers genuine close-up while rejecting mismat
   ]);
   assert.ok(cov.coveredFrac > 0.12);
   assert.ok(cov.gaps.length >= 1);
+});
+
+test('ORB pyramid releases its allocated destination when native resize fails', async (t) => {
+  const cv = await getOpenCV();
+  let destination: { isDeleted(): boolean } | undefined;
+  t.mock.method(cv, 'resize', (_source: unknown, output: { isDeleted(): boolean }) => {
+    destination = output;
+    throw new Error('native resize failure');
+  });
+  await assert.rejects(extractOrbFeatures(renderTestPattern(1_024, 96), 1_024, 96, 1_024, 600), /native resize failure/);
+  assert.equal(destination?.isDeleted(), true);
 });

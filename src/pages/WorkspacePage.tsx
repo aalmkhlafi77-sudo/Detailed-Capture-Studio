@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -28,6 +28,7 @@ import type {
   ProjectEdits,
   ProjectRecord,
   SourceOverride,
+  SaveState,
   WorkerProgress,
 } from '../types/project';
 import { ingestFrameFile } from '../utils/frameImport';
@@ -130,9 +131,13 @@ export const WorkspacePage: React.FC<Props> = ({
   const [targetGap, setTargetGap] = useState<CoverageGap | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const lastExportSignal = useRef(exportSignal);
 
   useEffect(() => {
-    if (exportSignal > 0) setExportOpen(true);
+    if (exportSignal !== lastExportSignal.current) {
+      lastExportSignal.current = exportSignal;
+      setExportOpen(true);
+    }
   }, [exportSignal]);
 
   // Mobile responsive drawers
@@ -143,6 +148,78 @@ export const WorkspacePage: React.FC<Props> = ({
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
+
+  // --- Real save-state tracking (DC21-A09) ---
+  // All project writes go through one serialized chain so a slow write can
+  // never be overwritten by a newer-but-older write, and the footer indicator
+  // reflects the actual result of the last write to storage.
+  const [saveState, setSaveState] = useState<SaveState>({ status: 'saved' });
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const mountedRef = useRef(true);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const onProjectUpdatedRef = useRef(onProjectUpdated);
+  onProjectUpdatedRef.current = onProjectUpdated;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      // Never silently drop the last edit: flush a pending debounced save.
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void persistRef.current(projectRef.current);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Warn before leaving the page with unsaved changes.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveState.status === 'unsaved' || saveState.status === 'saving') {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveState.status]);
+
+  const persistRef = useRef<(next: ProjectRecord) => Promise<ProjectRecord | null>>(async () => null);
+
+  const persist = useCallback(async (next: ProjectRecord): Promise<ProjectRecord | null> => {
+    setSaveState((s) => ({ ...s, status: 'saving' }));
+    const run = async (): Promise<ProjectRecord | null> => {
+      try {
+        const saved = await saveProject(next);
+        if (mountedRef.current) setSaveState({ status: 'saved', lastSavedAt: saved.updatedAt });
+        onProjectUpdatedRef.current(saved);
+        return saved;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to save project';
+        // Keep the last good in-memory state; do not pretend it was saved.
+        if (mountedRef.current) setSaveState({ status: 'error', error: msg });
+        onToastRef.current('error', msg);
+        return null;
+      }
+    };
+    const p = saveChainRef.current.then(run, run);
+    saveChainRef.current = p.catch(() => undefined);
+    return p;
+  }, []);
+  persistRef.current = persist;
+
+  const handleManualSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    void persist(projectRef.current);
+  }, [persist]);
 
   useEffect(() => {
     void loadProjectHistory(project.id).then((h) => {
@@ -173,12 +250,6 @@ export const WorkspacePage: React.FC<Props> = ({
   const verifiedCount = closeups.filter(
     (f) => f.included && (f.reg?.status === 'verified' || f.reg?.status === 'manual')
   ).length;
-
-  const persist = async (next: ProjectRecord) => {
-    const saved = await saveProject(next);
-    onProjectUpdated(saved);
-    return saved;
-  };
 
   const handleAddFiles = async (files: FileList | File[], hintGap?: CoverageGap | null) => {
     const arr = Array.from(files);
@@ -312,10 +383,14 @@ export const WorkspacePage: React.FC<Props> = ({
     }
     const updated: ProjectRecord = { ...project, edits: nextEdits };
     onProjectUpdated(updated);
+    // Mark unsaved immediately; the footer only shows "Saved" after the write
+    // actually completes. With autosave off, a manual Save button appears.
+    setSaveState({ status: 'unsaved' });
     if (appSettings.autosave) {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
-        void saveProject(updated);
+        saveTimerRef.current = null;
+        void persist(updated);
       }, 450);
     }
   };
@@ -818,12 +893,12 @@ export const WorkspacePage: React.FC<Props> = ({
               onAddOverride={async (ov: SourceOverride) => {
                 const nextEdits = { ...project.edits, overrides: [...project.edits.overrides, ov] };
                 const saved = await persist({ ...project, edits: nextEdits });
-                await handleFuse(saved);
+                if (saved) await handleFuse(saved);
               }}
               onClearOverrides={async () => {
                 const nextEdits = { ...project.edits, overrides: [] };
                 const saved = await persist({ ...project, edits: nextEdits });
-                await handleFuse(saved);
+                if (saved) await handleFuse(saved);
               }}
               onOpenFrameInspector={(fid) => setSelectedFrameId(fid)}
             />
@@ -899,9 +974,36 @@ export const WorkspacePage: React.FC<Props> = ({
               {project.coverage ? ` · ${fmtPct(project.coverage.coveredFrac, 1)} covered` : ''}
               {project.result ? ` · ${fmtDims(project.result.width, project.result.height)} (${fmtNum(project.result.stats.estimatedDetailMP, 1)} detail MP)` : ''}
             </span>
-            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1 shrink-0 ${
+                saveState.status === 'saved'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : saveState.status === 'saving'
+                    ? 'text-sky-600 dark:text-sky-400'
+                    : saveState.status === 'unsaved'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-red-600 dark:text-red-400'
+              }`}
+            >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{dict.saved}</span>
+              <span>
+                {saveState.status === 'saved'
+                  ? dict.saved
+                  : saveState.status === 'saving'
+                    ? dict.saving
+                    : saveState.status === 'unsaved'
+                      ? dict.unsaved
+                      : dict.saveError}
+              </span>
+              {saveState.status === 'unsaved' && (
+                <button
+                  type="button"
+                  onClick={handleManualSave}
+                  className="ml-1 rounded border border-amber-500/50 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-amber-500/10"
+                >
+                  {dict.saveNow}
+                </button>
+              )}
             </span>
           </div>
         )}

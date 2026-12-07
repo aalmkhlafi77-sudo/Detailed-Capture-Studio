@@ -89,7 +89,6 @@ export const DeepZoomViewer: React.FC<Props> = ({
   useEffect(() => {
     if (mode !== 'viewer' || !manifest || !osdContainerRef.current) return;
     const el = osdContainerRef.current;
-    const urlsToRevoke: string[] = [];
 
     const ts = new OpenSeadragon.TileSource({
       width: manifest.width,
@@ -115,10 +114,15 @@ export const DeepZoomViewer: React.FC<Props> = ({
             return;
           }
           const url = URL.createObjectURL(blob);
-          urlsToRevoke.push(url);
           const img = new Image();
-          img.onload = () => job.finish(img, null, 'image');
+          img.onload = () => {
+            // The decoded image is retained by the element; release the blob
+            // URL immediately so long zoom sessions do not accumulate them.
+            job.finish(img, null, 'image');
+            URL.revokeObjectURL(url);
+          };
           img.onerror = () => {
+            URL.revokeObjectURL(url);
             if (job.fail) job.fail('Decode failed', null);
             else context.finish(null, undefined as unknown as XMLHttpRequest, 'Decode failed');
           };
@@ -160,7 +164,6 @@ export const DeepZoomViewer: React.FC<Props> = ({
     return () => {
       osdViewerRef.current = null;
       viewer.destroy();
-      urlsToRevoke.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [mode, manifest?.runId, project.id, manifest?.width, manifest?.height, manifest?.tileSize, manifest?.maxLevel]);
 
@@ -168,6 +171,22 @@ export const DeepZoomViewer: React.FC<Props> = ({
   useEffect(() => {
     tileCacheRef.current.clear();
   }, [manifest?.runId]);
+
+  // Redraw the compare / source-map canvas when the stage resizes (window
+  // resize, drawer toggles, device rotation) — previously it kept stale
+  // canvas pixel dimensions until some unrelated state change.
+  useEffect(() => {
+    if (mode !== 'compare' && mode !== 'sourcemap') return;
+    const parent = compareCanvasRef.current?.parentElement;
+    if (!parent || typeof ResizeObserver === 'undefined') {
+      const onWin = () => setTileTick((t) => t + 1);
+      window.addEventListener('resize', onWin);
+      return () => window.removeEventListener('resize', onWin);
+    }
+    const ro = new ResizeObserver(() => setTileTick((t) => t + 1));
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [mode]);
 
   const requestCompareTile = (level: number, c: number, r: number): HTMLImageElement | null => {
     if (!manifest) return null;

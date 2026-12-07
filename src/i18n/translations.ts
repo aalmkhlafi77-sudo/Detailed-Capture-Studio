@@ -220,6 +220,8 @@ export const EN_DICT = {
   saving: 'Saving...',
   unsaved: 'Unsaved changes',
   saveError: 'Save error',
+  saveNow: 'Save now',
+  exifFlatAlwaysStripped: 'Flat exports are re-encoded through a canvas, so EXIF/GPS metadata is always stripped automatically.',
 };
 
 export const AR_DICT: Record<keyof typeof EN_DICT, string> = {
@@ -386,6 +388,8 @@ export const AR_DICT: Record<keyof typeof EN_DICT, string> = {
   saving: 'جارٍ الحفظ...',
   unsaved: 'تغييرات غير محفوظة',
   saveError: 'خطأ في الحفظ',
+  saveNow: 'احفظ الآن',
+  exifFlatAlwaysStripped: 'تُعاد تصفية التصدير المسطح عبر لوحة رسم، لذا تُزال بيانات EXIF/GPS تلقائياً دائمًا.',
 };
 
 const REASON_MESSAGES: Record<string, { en: string; ar: string }> = {

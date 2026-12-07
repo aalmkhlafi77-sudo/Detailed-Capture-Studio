@@ -116,6 +116,7 @@ export async function extractOrbFeatures(
   const grayBytes = rgbaToGrayBytes(rgba, origW, origH);
 
   const fullGray = new cv.Mat(origH, origW, cv.CV_8UC1);
+  try {
   fullGray.data.set(grayBytes);
 
   const ws = Math.min(1.0, maxWorkDim / Math.max(1, origW, origH));
@@ -152,14 +153,19 @@ export async function extractOrbFeatures(
         checkAbort?.();
         if (lvl > 0) {
           const next = new cv.Mat();
-          cv.resize(
-            level,
-            next,
-            new cv.Size(Math.max(16, Math.ceil(level.cols / 2)), Math.max(16, Math.ceil(level.rows / 2))),
-            0,
-            0,
-            cv.INTER_AREA
-          );
+          try {
+            cv.resize(
+              level,
+              next,
+              new cv.Size(Math.max(16, Math.ceil(level.cols / 2)), Math.max(16, Math.ceil(level.rows / 2))),
+              0,
+              0,
+              cv.INTER_AREA
+            );
+          } catch (error) {
+            next.delete();
+            throw error;
+          }
           level.delete();
           level = next;
         }
@@ -172,8 +178,9 @@ export async function extractOrbFeatures(
         const perTileQuota = Math.max(350, Math.ceil((maxFeatures * 1.4) / Math.max(1, tx * ty * nLevels)));
 
         const orb = new cv.ORB(perTileQuota, 1.2, 6, 15, 0, 2, cv.ORB_HARRIS_SCORE, 31, 14);
-        const emptyMask = new cv.Mat();
+        let emptyMask: ReturnType<typeof work.clone> | undefined;
         try {
+          emptyMask = new cv.Mat();
           for (let j = 0; j < ty; j++) {
             for (let i = 0; i < tx; i++) {
               checkAbort?.();
@@ -189,9 +196,11 @@ export async function extractOrbFeatures(
 
               const roiRect = new cv.Rect(ex0, ey0, ex1 - ex0, ey1 - ey0);
               const tileMat = level.roi(roiRect);
-              const kps = new cv.KeyPointVector();
-              const desc = new cv.Mat();
+              let kps: InstanceType<typeof cv.KeyPointVector> | undefined;
+              let desc: ReturnType<typeof work.clone> | undefined;
               try {
+                kps = new cv.KeyPointVector();
+                desc = new cv.Mat();
                 orb.detectAndCompute(tileMat, emptyMask, kps, desc);
                 const count = kps.size();
                 for (let n = 0; n < count; n++) {
@@ -212,14 +221,14 @@ export async function extractOrbFeatures(
                 }
               } finally {
                 tileMat.delete();
-                kps.delete();
-                desc.delete();
+                kps?.delete();
+                desc?.delete();
               }
             }
           }
         } finally {
           orb.delete();
-          emptyMask.delete();
+          emptyMask?.delete();
         }
       }
     } finally {
@@ -263,6 +272,10 @@ export async function extractOrbFeatures(
     };
   } finally {
     if (!work.isDeleted()) work.delete();
+  }
+  } finally {
+    // fullGray may be the same object as `work`; never delete twice.
+    if (!fullGray.isDeleted()) fullGray.delete();
   }
 }
 

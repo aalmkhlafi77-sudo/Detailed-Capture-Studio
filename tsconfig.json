@@ -18,7 +18,7 @@
     "moduleResolution": "bundler",
     "isolatedModules": true,
     "moduleDetection": "force",
-    "allowJs": true,
+    "allowJs": false,
     "jsx": "react-jsx",
     "paths": {
       "@/*": [
@@ -28,5 +28,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "native", "wasm"]
+  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts", "e2e"],
+  "exclude": ["dist", "dev-dist", "native", "wasm", "reference", "node_modules", "test-results", "playwright-report"]
 }

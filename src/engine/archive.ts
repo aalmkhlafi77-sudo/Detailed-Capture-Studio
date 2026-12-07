@@ -3,10 +3,11 @@
 // 2. Restorable .dcap.zip Project Backup + Safe Importer (Zip Slip & Zip Bomb guards)
 // 3. Standalone Interactive E-Commerce Product Gallery ZIP (zero external CDN calls, static-host ready)
 import JSZip from 'jszip';
-import { parseImageMetadata, sanitizeFilename } from './exif';
+import { MAX_IMPORT_PIXELS, parseImageMetadata, sanitizeFilename } from './exif';
 import { computeMeasurement } from './measure';
-import { getBlob, putBlob } from '../storage/opfs';
-import { defaultFusionSettings, saveProject } from '../storage/projectDb';
+import { isSafeZipPath, openProjectZip } from './archiveZipReader';
+import { deletePrefix, getBlob, putBlob } from '../storage/opfs';
+import { computeInputHash, defaultFusionSettings, saveProject } from '../storage/projectDb';
 import type { FrameRecord, FusionManifest, ProjectRecord } from '../types/project';
 
 function tileExtension(format: FusionManifest['tileFormat']): string {
@@ -111,7 +112,7 @@ export async function exportProjectArchiveZip(
     const f = safeProj.frames[i];
     const blob = await getBlob(f.blobKey);
     if (blob) {
-      zip.file(`frames/${f.id}_${sanitizeFilename(f.name)}`, blob);
+      zip.file(frameArchivePath(f), blob);
     }
     if (f.thumbKey) {
       const tb = await getBlob(f.thumbKey);
@@ -133,137 +134,156 @@ export async function exportProjectArchiveZip(
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 5 } });
 }
 
-function isSafeZipPath(path: string): boolean {
-  if (!path || path.startsWith('/') || path.startsWith('\\') || path.includes('\0')) return false;
-  if (path.includes('..')) return false;
-  if (/^[A-Za-z]:/.test(path)) return false;
-  return true;
+export { isSafeZipPath, parseZipCentralDirectory, validateZipPlan } from './archiveZipReader';
+
+const MAX_ARCHIVE_FRAMES = 512;
+const MAX_PROJECT_JSON_BYTES = 8 * 1024 * 1024;
+
+function isArchiveId(id: unknown): id is string {
+  return typeof id === 'string' && id.length <= 200 && isSafeZipPath(id) && !id.includes('/');
 }
 
-const ALLOWED_ARCHIVE_EXT = /\.(json|jpg|jpeg|png|webp|tif|tiff)$/i;
-const MAX_ZIP_ENTRIES = 16000;
-const MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
-const MAX_SINGLE_ENTRY_BYTES = 128 * 1024 * 1024;
+/** Deterministic archive path for a frame's original file (export + import must agree). */
+export function frameArchivePath(frame: { id: string; name: string }): string {
+  return `frames/${frame.id}_${sanitizeFilename(frame.name)}`;
+}
 
-export async function importProjectArchiveZip(file: File): Promise<ProjectRecord> {
-  if (file.size > MAX_ZIP_UNCOMPRESSED_BYTES) {
-    throw new Error('Archive exceeds maximum supported size (512 MB).');
-  }
-  const zip = await JSZip.loadAsync(file);
-  const entryNames = Object.keys(zip.files);
-  if (entryNames.length > MAX_ZIP_ENTRIES) {
-    throw new Error('Archive rejected: too many entries.');
-  }
+async function inspectArchivedImage(image: Blob) {
+  const type = 'application/octet-stream';
+  const headerLimit = 2 * 1024 * 1024;
+  const head = new Uint8Array(await image.slice(0, headerLimit).arrayBuffer());
+  if (image.size <= headerLimit) return parseImageMetadata(head, type);
+  const tail = new Uint8Array(await image.slice(-64 * 1024).arrayBuffer());
+  return parseImageMetadata(head, type, { tail });
+}
 
-  let runningBytes = 0;
-  for (const name of entryNames) {
-    const entry = zip.files[name];
-    if (entry.dir) continue;
-    if (!isSafeZipPath(name) || !ALLOWED_ARCHIVE_EXT.test(name)) {
-      throw new Error(`Archive rejected: unsafe or unsupported path "${name}".`);
-    }
-    const metaSize = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
-    if (metaSize > MAX_SINGLE_ENTRY_BYTES) {
-      throw new Error(`Archive entry "${name}" exceeds per-file safety limit.`);
-    }
-    runningBytes += metaSize;
-    if (runningBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
-      throw new Error('Archive exceeds uncompressed safety limit (512 MB).');
-    }
+export async function importProjectArchiveZip(file: File | Blob, signal?: AbortSignal): Promise<ProjectRecord> {
+  const zip = await openProjectZip(file, signal);
+  const entryNames = new Set(zip.files.map((entry) => entry.name));
+  if (!entryNames.has('project.json')) throw new Error('Invalid .dcap.zip archive: missing project.json.');
+  const projectJson = await zip.read('project.json', MAX_PROJECT_JSON_BYTES);
+  let parsed: Partial<ProjectRecord>;
+  try {
+    parsed = JSON.parse(await projectJson.text()) as Partial<ProjectRecord>;
+  } catch {
+    throw new Error('Invalid .dcap.zip archive: project.json is not valid JSON.');
   }
-
-  const projEntry = zip.file('project.json');
-  if (!projEntry) {
-    throw new Error('Invalid .dcap.zip archive: missing project.json.');
-  }
-
-  const rawJson = await projEntry.async('string');
-  const parsed = JSON.parse(rawJson) as Partial<ProjectRecord>;
   if (!parsed || typeof parsed.name !== 'string' || !Array.isArray(parsed.frames)) {
     throw new Error('Invalid project.json schema in archive.');
   }
+  if (parsed.frames.length > MAX_ARCHIVE_FRAMES) {
+    throw new Error('Invalid project.json: too many frames.');
+  }
+  const frameIds = new Set<string>();
+  for (const frame of parsed.frames) {
+    if (!frame || !isArchiveId(frame.id) || typeof frame.name !== 'string' || !frame.name || /[\/\\\u0000-\u001f]/.test(frame.name)) {
+      throw new Error('Invalid project.json: frame entries must have safe id/name strings.');
+    }
+    const key = frame.id.normalize('NFC').toLowerCase();
+    if (frameIds.has(key)) throw new Error('Invalid project.json: duplicate frame ID.');
+    frameIds.add(key);
+  }
+  const result = parsed.result;
+  if (result != null && (!isArchiveId(result.runId) || !['png', 'jpeg', 'webp'].includes(result.tileFormat ?? 'png'))) {
+    throw new Error('Invalid project.json: invalid result run or tile format.');
+  }
 
-  const newId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const frames: FrameRecord[] = [];
-
-  for (const oldF of parsed.frames) {
-    if (!oldF || !oldF.id || !oldF.name) continue;
-    const expectedPath = `frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
-    const matchedKey =
-      zip.file(expectedPath)
+  // The project is published in IndexedDB only after all writes under its new ID succeed.
+  const newId = `proj_${crypto.randomUUID()}`;
+  try {
+    const frames: FrameRecord[] = [];
+    const usedFrames = new Set<string>();
+    for (const oldF of parsed.frames) {
+      const expectedPath = frameArchivePath(oldF);
+      const matchedKey = entryNames.has(expectedPath)
         ? expectedPath
-        : entryNames.find((k) => k.startsWith(`frames/${oldF.id}_`));
-    if (!matchedKey) continue;
+        : zip.files.find((k) => k.name.startsWith(`frames/${oldF.id}_`))?.name;
+      if (!matchedKey) continue;
+      if (usedFrames.has(matchedKey)) throw new Error('Archive rejected: multiple frames refer to the same file.');
+      usedFrames.add(matchedKey);
 
-    const u8 = await zip.file(matchedKey)!.async('uint8array');
-    if (u8.byteLength > MAX_SINGLE_ENTRY_BYTES) {
-      throw new Error(`Frame ${oldF.name} exceeds max file size limit.`);
+      const image = await zip.read(matchedKey);
+      const meta = await inspectArchivedImage(image);
+      if (meta.format === 'unknown') {
+        throw new Error(`Frame ${oldF.name} is not a recognized image format.`);
+      }
+      if (meta.width <= 0 || meta.height <= 0 || meta.width * meta.height > MAX_IMPORT_PIXELS) {
+        throw new Error(`Frame ${oldF.name} exceeds safe image dimensions or has invalid dimensions.`);
+      }
+      const blobKey = `projects/${newId}/frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
+      signal?.throwIfAborted();
+      await putBlob(blobKey, image.slice(0, image.size, meta.mime), { strict: true });
+
+      let thumbKey: string | undefined;
+      const thumbPath = `thumbs/${oldF.id}.jpg`;
+      if (entryNames.has(thumbPath)) {
+        const thumb = await zip.read(thumbPath);
+        thumbKey = `projects/${newId}/${thumbPath}`;
+        signal?.throwIfAborted();
+        await putBlob(thumbKey, thumb.slice(0, thumb.size, 'image/jpeg'), { strict: true });
+      }
+      frames.push({ ...oldF, blobKey, thumbKey, meta });
     }
-    const meta = parseImageMetadata(u8);
-    if (meta.format === 'unknown') {
-      throw new Error(`Frame ${oldF.name} is not a recognized image format.`);
+
+    if (result) {
+      const ext = tileExtension(result.tileFormat ?? 'png');
+      const prefix = `runs/${result.runId}/tiles/`;
+      const seenTiles = new Set<string>();
+      for (const { name } of zip.files) {
+        if (!name.startsWith(prefix)) continue;
+        const rel = name.slice(prefix.length).replace(/\.(png|jpg|jpeg|webp)$/i, '');
+        if (!/^[0-9]+\/[0-9]+_[0-9]+$/.test(rel) || seenTiles.has(rel)) {
+          throw new Error(`Archive rejected: invalid or duplicate tile path "${name}".`);
+        }
+        seenTiles.add(rel);
+        const tile = await zip.read(name);
+        const mime = ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+        signal?.throwIfAborted();
+        await putBlob(`projects/${newId}/runs/${result.runId}/tiles/${rel}`, tile.slice(0, tile.size, mime), { strict: true });
+      }
     }
 
-    const blobKey = `projects/${newId}/frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
-    await putBlob(blobKey, new Blob([u8.slice()], { type: meta.mime }));
+    const record: ProjectRecord = {
+      id: newId,
+      name: parsed.name,
+      description: typeof parsed.description === 'string' ? parsed.description : '',
+      category: parsed.category ?? 'custom',
+      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: result ? 'fused' : frames.some((f) => f.reg?.status === 'verified') ? 'registered' : 'draft',
+      frames,
+      coverage: parsed.coverage,
+      result,
+      edits: parsed.edits ?? {
+        rot90: 0,
+        flipH: false,
+        flipV: false,
+        angle: 0,
+        color: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+        overrides: [],
+      },
+      calibration: parsed.calibration,
+      measurements: Array.isArray(parsed.measurements) ? parsed.measurements : [],
+      referencePoints: Array.isArray(parsed.referencePoints) ? parsed.referencePoints : [],
+      settings: parsed.settings ?? defaultFusionSettings(),
+      storageBytes: 0,
+      planaritySuspect: parsed.planaritySuspect,
+    };
 
-    let thumbKey: string | undefined;
-    const thumbEntry = zip.file(`thumbs/${oldF.id}.jpg`);
-    if (thumbEntry) {
-      const tb = await thumbEntry.async('uint8array');
-      thumbKey = `projects/${newId}/thumbs/${oldF.id}.jpg`;
-      await putBlob(thumbKey, new Blob([tb.slice()], { type: 'image/jpeg' }));
+    if (result && !result.stale && frames.length === parsed.frames.length &&
+        result.inputHash === computeInputHash(parsed.frames, record.edits.overrides, record.settings)) {
+      // The saved hash includes blob keys. Only a current result remains current after remapping them.
+      record.result = { ...result, inputHash: computeInputHash(frames, record.edits.overrides, record.settings) };
     }
-
-    frames.push({
-      ...oldF,
-      blobKey,
-      thumbKey,
-      meta,
-    });
+    return await saveProject(record, signal);
+  } catch (err) {
+    try {
+      await deletePrefix(`projects/${newId}`, { strict: true });
+    } catch (cleanupError) {
+      throw new AggregateError([err, cleanupError], 'Import failed and temporary files could not be removed.');
+    }
+    throw err;
   }
-
-  let result = parsed.result;
-  if (result && result.runId) {
-    const ext = tileExtension(result.tileFormat ?? 'png');
-    const prefix = `runs/${result.runId}/tiles/`;
-    const tileEntries = entryNames.filter((k) => k.startsWith(prefix) && !zip.files[k].dir);
-    for (const tk of tileEntries) {
-      const rel = tk.slice(prefix.length).replace(/\.(png|jpg|jpeg|webp)$/i, '');
-      const bytes = await zip.file(tk)!.async('uint8array');
-      const mime = ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-      await putBlob(`projects/${newId}/runs/${result.runId}/tiles/${rel}`, new Blob([bytes.slice()], { type: mime }));
-    }
-  }
-
-  const record: ProjectRecord = {
-    id: newId,
-    name: parsed.name,
-    description: parsed.description ?? '',
-    category: parsed.category ?? 'custom',
-    createdAt: parsed.createdAt ?? new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    status: result ? 'fused' : frames.some((f) => f.reg?.status === 'verified') ? 'registered' : 'draft',
-    frames,
-    coverage: parsed.coverage,
-    result,
-    edits: parsed.edits ?? {
-      rot90: 0,
-      flipH: false,
-      flipV: false,
-      angle: 0,
-      color: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-      overrides: [],
-    },
-    calibration: parsed.calibration,
-    measurements: parsed.measurements ?? [],
-    referencePoints: parsed.referencePoints ?? [],
-    settings: parsed.settings ?? defaultFusionSettings(),
-    storageBytes: 0,
-    planaritySuspect: parsed.planaritySuspect,
-  };
-
-  return saveProject(record);
 }
 
 export interface StandaloneGalleryOptions {
@@ -273,7 +293,34 @@ export interface StandaloneGalleryOptions {
   defaultTheme: 'dark' | 'light';
   includeMeasurements: boolean;
   includeSourceFrames?: boolean;
+  /** Re-encode raw source frames to baseline JPEG (drops EXIF/GPS). Off = byte-identical copy. */
+  stripExif?: boolean;
   onProgress?: (fraction: number, label: string) => void;
+}
+
+/**
+ * Re-encodes an image through a canvas, which drops all EXIF/ICC/GPS metadata.
+ * Used only for the optional "include raw sources" gallery package when the
+ * user explicitly asked to strip metadata. .dcap.zip backups always keep the
+ * original bytes untouched.
+ */
+async function stripMetadataBlob(src: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(src);
+  try {
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D unavailable for metadata stripping.');
+    ctx.drawImage(bmp, 0, 0);
+    const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.95));
+    c.width = 0;
+    c.height = 0;
+    if (!out) throw new Error('Failed to re-encode source frame without metadata.');
+    return out;
+  } finally {
+    bmp.close();
+  }
 }
 
 export async function exportStandaloneGalleryZip(
@@ -346,7 +393,13 @@ export async function exportStandaloneGalleryZip(
     for (const f of project.frames) {
       if (f.removed) continue;
       const b = await getBlob(f.blobKey);
-      if (b) zip.file(`source_frames/${sanitizeFilename(f.name)}`, b);
+      if (!b) continue;
+      if (opts.stripExif) {
+        // Lossy re-encode to strip EXIF/GPS; only when the user opted in.
+        zip.file(`source_frames/${sanitizeFilename(f.name)}`, await stripMetadataBlob(b));
+      } else {
+        zip.file(`source_frames/${sanitizeFilename(f.name)}`, b);
+      }
     }
   }
 

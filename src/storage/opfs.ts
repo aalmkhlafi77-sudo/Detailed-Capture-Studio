@@ -80,7 +80,7 @@ async function walkDir(
   return cur;
 }
 
-export async function putBlob(key: string, blob: Blob): Promise<void> {
+export async function putBlob(key: string, blob: Blob, options?: { strict?: boolean }): Promise<void> {
   if (await isOpfsAvailable()) {
     try {
       const root = await getAppRootDir();
@@ -89,11 +89,18 @@ export async function putBlob(key: string, blob: Blob): Promise<void> {
       if (dir) {
         const fh = await dir.getFileHandle(file, { create: true });
         const writable = await fh.createWritable();
-        await writable.write(blob);
-        await writable.close();
+        try {
+          await writable.write(blob);
+          await writable.close();
+        } catch (error) {
+          await writable.abort().catch(() => undefined);
+          throw error;
+        }
         return;
       }
-    } catch {
+      if (options?.strict) throw new Error('Failed to open the project storage directory');
+    } catch (error) {
+      if (options?.strict) throw error;
       // Fall through to IndexedDB blob store if quota/handle error occurs transiently
     }
   }
@@ -102,7 +109,7 @@ export async function putBlob(key: string, blob: Blob): Promise<void> {
     const tx = db.transaction(FALLBACK_STORE, 'readwrite');
     tx.objectStore(FALLBACK_STORE).put({ key, blob });
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to write blob'));
+    tx.onabort = () => reject(tx.error ?? new Error('Failed to write blob'));
   });
 }
 
@@ -152,24 +159,26 @@ export async function deleteBlob(key: string): Promise<void> {
   });
 }
 
-export async function deletePrefix(prefix: string): Promise<void> {
+export async function deletePrefix(prefix: string, options?: { strict?: boolean }): Promise<void> {
   const cleanPrefix = prefix.replace(/^\/+|\/+$/g, '');
+  let opfsError: unknown;
   if (await isOpfsAvailable()) {
     try {
       const root = await getAppRootDir();
       const parts = cleanPrefix.split('/').filter(Boolean);
       if (parts.length > 0) {
-        const parent = await walkDir(root, parts.slice(0, -1), false);
+        let parent = root;
+        for (const part of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(part);
         if (parent) {
-          await parent.removeEntry(parts[parts.length - 1], { recursive: true }).catch(() => undefined);
+          await parent.removeEntry(parts[parts.length - 1], { recursive: true });
         }
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) opfsError = error;
     }
   }
   const db = await openFallbackDb();
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(FALLBACK_STORE, 'readwrite');
     const store = tx.objectStore(FALLBACK_STORE);
     const req = store.openCursor();
@@ -183,8 +192,12 @@ export async function deletePrefix(prefix: string): Promise<void> {
       cursor.continue();
     };
     tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
+    tx.onabort = () => {
+      if (options?.strict) reject(tx.error ?? new Error('Failed to remove temporary blobs'));
+      else resolve();
+    };
   });
+  if (options?.strict && opfsError) throw opfsError;
 }
 
 async function listOpfsDirKeys(dir: FileSystemDirectoryHandle, prefix: string, out: Array<{ key: string; size: number }>): Promise<void> {

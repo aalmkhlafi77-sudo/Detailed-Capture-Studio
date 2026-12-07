@@ -4,6 +4,7 @@ import { analyzeQualityRGBA } from '../engine/quality';
 import { computeCoverageReport, runRegistrationPipeline, type DecodedFrameInput } from '../engine/registrar';
 import { runTiledFusion } from '../engine/fusion';
 import type {
+  FrameQuality,
   FrameRecord,
   FusionSettings,
   ManualPair,
@@ -27,6 +28,7 @@ export type WorkerRequest =
   | { type: 'fuse'; jobId: string; payload: { project: ProjectRecord; blobs: Record<string, Blob>; inputHash: string; decodedFallback?: Record<string, WorkerDecodedImage> } };
 
 const cancelledJobs = new Set<string>();
+const activeJobs = new Set<string>();
 
 function postProgress(jobId: string, progress: WorkerProgress): void {
   self.postMessage({ type: 'progress', jobId, progress });
@@ -36,6 +38,22 @@ function checkAbort(jobId: string): void {
   if (cancelledJobs.has(jobId)) {
     throw new Error('JOB_CANCELLED');
   }
+}
+
+/**
+ * Reuse a previously stored quality analysis only when it is structurally
+ * valid (grid dimensions consistent with its sigma map). A stored result from
+ * a different decode/analysis pass is recomputed instead of trusted.
+ */
+function validQuality(q: FrameQuality | undefined): q is FrameQuality {
+  return !!q && q.gw > 0 && q.gh > 0 && q.sigmaMap.length === q.gw * q.gh && Number.isFinite(q.sharpSigma);
+}
+
+function qualityFor(
+  frame: { quality?: FrameQuality },
+  dec: { rgba: Uint8ClampedArray; width: number; height: number }
+): FrameQuality {
+  return validQuality(frame.quality) ? frame.quality : analyzeQualityRGBA(dec.rgba, dec.width, dec.height);
 }
 
 async function decodeBlobOriented(
@@ -68,11 +86,12 @@ async function decodeBlobOriented(
 self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
   if (msg.type === 'cancel') {
-    cancelledJobs.add(msg.jobId);
+    if (activeJobs.has(msg.jobId)) cancelledJobs.add(msg.jobId);
     return;
   }
 
   const { jobId } = msg;
+  activeJobs.add(jobId);
   try {
     if (msg.type === 'analyzeFrame') {
       const { blob, orientation, fallbackImage } = msg.payload;
@@ -91,7 +110,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       checkAbort(jobId);
 
       const ovDec = await decodeBlobOriented(blobs[ovFrame.id], ovFrame.meta.orientation, decodedFallback?.[ovFrame.id]);
-      const ovQual = ovFrame.quality ?? analyzeQualityRGBA(ovDec.rgba, ovDec.width, ovDec.height);
+      const ovQual = qualityFor(ovFrame, ovDec);
       const ovInput: DecodedFrameInput = {
         id: ovFrame.id,
         name: ovFrame.name,
@@ -120,7 +139,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
           detail: cf.name,
         });
         const dec = await decodeBlobOriented(b, cf.meta.orientation, decodedFallback?.[cf.id]);
-        const q = cf.quality ?? analyzeQualityRGBA(dec.rgba, dec.width, dec.height);
+        const q = qualityFor(cf, dec);
         updatedQualities[cf.id] = q;
         closeInputs.push({
           id: cf.id,
@@ -184,9 +203,9 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
 
       // Run full single-frame registration with manual points (plus optional refinement toggle)
       const ovDec = await decodeBlobOriented(blobs[ovFrame.id], ovFrame.meta.orientation, decodedFallback?.[ovFrame.id]);
-      const ovQual = ovFrame.quality ?? analyzeQualityRGBA(ovDec.rgba, ovDec.width, ovDec.height);
+      const ovQual = qualityFor(ovFrame, ovDec);
       const cDec = await decodeBlobOriented(blobs[frameId], targetFrame.meta.orientation, decodedFallback?.[frameId]);
-      const cQual = targetFrame.quality ?? analyzeQualityRGBA(cDec.rgba, cDec.width, cDec.height);
+      const cQual = qualityFor(targetFrame, cDec);
 
       let reg;
       if (refine) {
@@ -256,7 +275,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
 
       postProgress(jobId, { stage: 'Decoding active frames', stageIndex: 6, totalStages: 9, fraction: 0.02 });
       const ovDec = await decodeBlobOriented(blobs[ovFrame.id], ovFrame.meta.orientation, decodedFallback?.[ovFrame.id]);
-      const ovQual = ovFrame.quality ?? analyzeQualityRGBA(ovDec.rgba, ovDec.width, ovDec.height);
+      const ovQual = qualityFor(ovFrame, ovDec);
       const ovInput: DecodedFrameInput = {
         id: ovFrame.id,
         name: ovFrame.name,
@@ -283,7 +302,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         const b = blobs[cf.id];
         if (!b) continue;
         const dec = await decodeBlobOriented(b, cf.meta.orientation, decodedFallback?.[cf.id]);
-        const q = cf.quality ?? analyzeQualityRGBA(dec.rgba, dec.width, dec.height);
+        const q = qualityFor(cf, dec);
         decodedMap.set(cf.id, {
           id: cf.id,
           name: cf.name,
@@ -320,6 +339,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     const message = err instanceof Error ? err.message : String(err);
     self.postMessage({ type: 'error', jobId, error: message });
   } finally {
+    activeJobs.delete(jobId);
     cancelledJobs.delete(jobId);
   }
 };

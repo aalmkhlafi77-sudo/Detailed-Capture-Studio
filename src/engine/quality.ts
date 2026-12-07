@@ -98,7 +98,41 @@ function downsample2x(src: Float32Array, w: number, h: number): { data: Float32A
   return { data: out, w: nw, h: nh };
 }
 
-function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: number, noise: number): number[] {
+/**
+ * In-place quickselect: after the call, arr[k] holds the k-th smallest value
+ * (same element a full sort would place at index k), with smaller elements
+ * before it and larger after. Exact — no approximation — so results are
+ * bit-identical to sorting, without the O(n log n) sort or per-cell arrays.
+ */
+export function selectKth(arr: Float64Array, k: number): void {
+  let lo = 0;
+  let hi = arr.length - 1;
+  while (lo < hi) {
+    // Median-of-three pivot to avoid worst-case O(n^2) on sorted data.
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] < arr[lo]) [arr[mid], arr[lo]] = [arr[lo], arr[mid]];
+    if (arr[hi] < arr[lo]) [arr[hi], arr[lo]] = [arr[lo], arr[hi]];
+    if (arr[mid] < arr[hi]) [arr[mid], arr[hi]] = [arr[hi], arr[mid]];
+    const pivot = arr[hi];
+    let i = lo;
+    for (let j = lo; j < hi; j++) {
+      if (arr[j] < pivot) {
+        const t = arr[i];
+        arr[i] = arr[j];
+        arr[j] = t;
+        i++;
+      }
+    }
+    const t = arr[i];
+    arr[i] = arr[hi];
+    arr[hi] = t;
+    if (k < i) hi = i - 1;
+    else if (k > i) lo = i + 1;
+    else return;
+  }
+}
+
+export function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: number, noise: number): number[] {
   const sp = 0.7;
   const s1 = 1.5;
   const ng0 = 0.72 * noise;
@@ -128,6 +162,12 @@ function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: nu
   const ma = mag(a);
   const mb = mag(b);
 
+  // One reused scratch buffer instead of two freshly allocated + fully sorted
+  // JS arrays per grid cell (the dominant allocation churn in this function).
+  const maxCell = (Math.ceil(W / gw) + 1) * (Math.ceil(H / gh) + 1) + 1;
+  const scratchA = new Float64Array(maxCell);
+  const scratchB = new Float64Array(maxCell);
+
   for (let cy = 0; cy < gh; cy++) {
     const y0 = Math.floor((cy * H) / gh);
     const y1 = Math.floor(((cy + 1) * H) / gh);
@@ -136,17 +176,19 @@ function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: nu
       const x1 = Math.floor(((cx + 1) * W) / gw);
       if (x1 - x0 < 8 || y1 - y0 < 8) continue;
 
-      const va: number[] = [];
-      const vb: number[] = [];
+      let n = 0;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
-          va.push(ma[y * W + x]);
-          vb.push(mb[y * W + x]);
+          scratchA[n] = ma[y * W + x];
+          scratchB[n] = mb[y * W + x];
+          n++;
         }
       }
-      va.sort((u, v) => u - v);
-      vb.sort((u, v) => u - v);
+      const va = scratchA.subarray(0, n);
+      const vb = scratchB.subarray(0, n);
       const k = Math.max(0, Math.floor(va.length * 0.995) - 1);
+      selectKth(va, k);
+      selectKth(vb, k);
       const g0 = Math.sqrt(Math.max(0, va[k] * va[k] - ng0 * ng0));
       const g1 = Math.sqrt(Math.max(0, vb[k] * vb[k] - ng1 * ng1));
       if (g0 < Math.max(2.0, 2.5 * ng0)) continue;
