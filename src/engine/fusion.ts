@@ -374,6 +374,9 @@ export async function runTiledFusion(
       const blendRadius = Math.max(4, Math.min(18, Math.round(seamScale * 1.5)));
 
       for (let y = 0; y < th; y++) {
+        // Cooperative cancellation granularity: check every 32 rows so a
+        // multi-megapixel tile cannot block the worker for minutes.
+        if ((y & 31) === 0) checkAbort?.();
         const oy = y0 + y + 0.5;
         for (let x = 0; x < tw; x++) {
           const ox = x0 + x + 0.5;
@@ -513,6 +516,7 @@ export async function runTiledFusion(
         };
 
         for (let y = 0; y < th; y++) {
+          if ((y & 31) === 0) checkAbort?.();
           for (let x = 0; x < tw; x++) {
             const p00 = sampleChild((c * tileSize + x) * 2, (r * tileSize + y) * 2);
             const p10 = sampleChild((c * tileSize + x) * 2 + 1, (r * tileSize + y) * 2);
