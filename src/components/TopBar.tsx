@@ -67,7 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onPrimaryAction}
-          className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+          className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
         >
           {primaryLabel}
         </button>

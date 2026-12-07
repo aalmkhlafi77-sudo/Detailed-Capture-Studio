@@ -345,7 +345,7 @@ export const ExportDialog: React.FC<Props> = ({
             type="button"
             disabled={busy}
             onClick={() => void handleGenerate()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{dict.generateExport}</span>

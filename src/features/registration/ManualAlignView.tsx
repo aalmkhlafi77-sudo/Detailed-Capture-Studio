@@ -449,7 +449,7 @@ export const ManualAlignView: React.FC<Props> = ({
           type="button"
           disabled={busy || pairs.length < 4 || !previewFit?.ok}
           onClick={() => void onApply(closeupFrame.id, pairs, refine)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white px-4 py-1.5 text-xs font-semibold"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-40 text-white px-4 py-1.5 text-xs font-semibold"
         >
           <Check className="w-3.5 h-3.5" />
           <span>{dict.applyManual}</span>

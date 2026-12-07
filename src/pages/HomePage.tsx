@@ -369,7 +369,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <button
               type="button"
               onClick={onOpenNewDialog}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white px-4 py-2.5 text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] text-white px-4 py-2.5 text-sm font-semibold transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>{dict.createFirstProject}</span>

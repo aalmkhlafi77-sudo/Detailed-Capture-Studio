@@ -389,7 +389,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                     stopStream();
                     onCaptured([file]);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] px-4 py-2 text-xs font-semibold text-white"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{dict.usePhoto}</span>
@@ -544,7 +544,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                   type="button"
                   disabled={streamStatus !== 'ready' || capturing || !!cameraError}
                   onClick={() => void handleCapture()}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 px-4 py-2 text-sm font-semibold text-white shrink-0"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-40 px-4 py-2 text-sm font-semibold text-white shrink-0"
                 >
                   {capturing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
                   <span>{dict.captureFrame}</span>
@@ -592,7 +592,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                         clearMultiShots();
                         onCaptured(files);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] px-4 py-1.5 text-xs font-semibold text-white"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>

@@ -383,7 +383,7 @@ export const NewProjectDialog: React.FC<Props> = ({
             <button
               type="submit"
               disabled={submitting || inspecting}
-              className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold"
+              className="px-4 py-2 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-50 text-white text-sm font-semibold"
             >
               {submitting ? dict.saving : dict.createAndOpen}
             </button>
