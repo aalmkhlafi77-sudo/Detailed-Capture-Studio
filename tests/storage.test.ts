@@ -146,3 +146,18 @@ test('commitFusionResultAtomic writes all tiles before the pointer and prunes th
   // Old run pruned only after the new one was committed.
   assert.equal(await getBlob('projects/proj_test_3/runs/run_old/tiles/0/0_0'), null);
 });
+
+test('opfs putBlob with verify:true confirms non-empty readback matching written bytes', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  await putBlob('projects/proj_verify/frames/verified.jpg', new Blob([payload], { type: 'image/jpeg' }), {
+    strict: true,
+    verify: true,
+  });
+  const readBack = await getBlob('projects/proj_verify/frames/verified.jpg');
+  assert.ok(readBack);
+  assert.equal(readBack!.size, payload.length);
+  const readBytes = new Uint8Array(await readBack!.arrayBuffer());
+  assert.deepEqual(Array.from(readBytes), Array.from(payload));
+  await deleteBlob('projects/proj_verify/frames/verified.jpg');
+});
+

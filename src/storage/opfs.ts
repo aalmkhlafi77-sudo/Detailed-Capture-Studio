@@ -8,23 +8,56 @@ let opfsSupportedCache: boolean | null = null;
 
 function openFallbackDb(): Promise<IDBDatabase> {
   if (!fallbackDbPromise) {
-    fallbackDbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(FALLBACK_DB_NAME, 1);
+    fallbackDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new DOMException('IndexedDB is unavailable in this environment', 'SecurityError'));
+        return;
+      }
+      let req: IDBOpenDBRequest;
+      try {
+        req = indexedDB.open(FALLBACK_DB_NAME, 1);
+      } catch (err) {
+        reject(err);
+        return;
+      }
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(FALLBACK_STORE)) {
           db.createObjectStore(FALLBACK_STORE, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('Failed to open blob fallback store'));
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          fallbackDbPromise = null;
+        };
+        db.onclose = () => {
+          fallbackDbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onblocked = () => {
+        reject(new DOMException('IndexedDB open blocked by another connection', 'AbortError'));
+      };
+      req.onerror = () => {
+        reject(req.error ?? new Error('Failed to open blob fallback store'));
+      };
+    }).catch((err) => {
+      // Never cache a rejected promise so subsequent retries can recover.
+      fallbackDbPromise = null;
+      throw err;
     });
   }
   return fallbackDbPromise;
 }
 
+export function resetOpfsProbeCache(): void {
+  opfsSupportedCache = null;
+}
+
 export async function isOpfsAvailable(): Promise<boolean> {
-  if (opfsSupportedCache !== null) return opfsSupportedCache;
+  if (opfsSupportedCache === true) return true;
   try {
     if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
       opfsSupportedCache = false;
@@ -32,15 +65,17 @@ export async function isOpfsAvailable(): Promise<boolean> {
     }
     const root = await navigator.storage.getDirectory();
     const appDir = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create: true });
-    // Verify writable handle exists (private mode Safari sometimes throws on createWritable)
+    // Verify BOTH writable handle and immediate readback work (some mobile WebViews fail silently or on readback)
     const testHandle = await appDir.getFileHandle('.probe', { create: true });
     if (typeof testHandle.createWritable === 'function') {
       const w = await testHandle.createWritable();
-      await w.write(new Uint8Array([1]));
+      await w.write(new Uint8Array([42]));
       await w.close();
+      const readFile = await testHandle.getFile();
+      const ok = readFile.size === 1 && (await readFile.arrayBuffer()).byteLength === 1;
       await appDir.removeEntry('.probe').catch(() => undefined);
-      opfsSupportedCache = true;
-      return true;
+      opfsSupportedCache = ok;
+      return ok;
     }
   } catch {
     opfsSupportedCache = false;
@@ -80,7 +115,51 @@ async function walkDir(
   return cur;
 }
 
-export async function putBlob(key: string, blob: Blob, options?: { strict?: boolean }): Promise<void> {
+/**
+ * Materializes a File (which on mobile Android/iOS pickers can reference temporary
+ * content:// permissions) into a standalone in-memory Blob backed by bytes.
+ */
+async function materializeBlob(blob: Blob): Promise<Blob> {
+  if (blob.size === 0) return blob;
+  // Convert File or external Blob into an owned byte-backed Blob for reliable IDB/OPFS persistence on mobile
+  const buf = await blob.arrayBuffer();
+  return new Blob([buf], { type: blob.type || 'application/octet-stream' });
+}
+
+async function putIdbBlob(key: string, blob: Blob): Promise<void> {
+  const db = await openFallbackDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(FALLBACK_STORE, 'readwrite');
+    const req = tx.objectStore(FALLBACK_STORE).put({ key, blob });
+    req.onerror = () => reject(req.error ?? new Error('Failed to enqueue blob write'));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to write blob to IndexedDB'));
+    tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB blob transaction aborted', 'AbortError'));
+  });
+}
+
+async function getIdbBlob(key: string): Promise<Blob | null> {
+  const db = await openFallbackDb();
+  return new Promise<Blob | null>((resolve, reject) => {
+    const tx = db.transaction(FALLBACK_STORE, 'readonly');
+    const req = tx.objectStore(FALLBACK_STORE).get(key);
+    req.onsuccess = () => {
+      const rec = req.result as { key: string; blob: Blob } | undefined;
+      resolve(rec?.blob ?? null);
+    };
+    req.onerror = () => reject(req.error ?? new Error('Failed to read blob from IndexedDB'));
+    tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB read aborted', 'AbortError'));
+  });
+}
+
+export async function putBlob(
+  key: string,
+  blob: Blob,
+  options?: { strict?: boolean; verify?: boolean }
+): Promise<void> {
+  const safeBlob = await materializeBlob(blob);
+  const expectedSize = safeBlob.size;
+
   if (await isOpfsAvailable()) {
     try {
       const root = await getAppRootDir();
@@ -90,27 +169,51 @@ export async function putBlob(key: string, blob: Blob, options?: { strict?: bool
         const fh = await dir.getFileHandle(file, { create: true });
         const writable = await fh.createWritable();
         try {
-          await writable.write(blob);
+          await writable.write(safeBlob);
           await writable.close();
         } catch (error) {
           await writable.abort().catch(() => undefined);
           throw error;
         }
+        if (options?.verify) {
+          const check = await fh.getFile();
+          if (check.size !== expectedSize) {
+            throw new Error(`OPFS readback size mismatch for ${key}: expected ${expectedSize}, got ${check.size}`);
+          }
+        }
         return;
       }
-      if (options?.strict) throw new Error('Failed to open the project storage directory');
+      if (options?.strict && !options?.verify) {
+        throw new Error('Failed to open the project storage directory');
+      }
     } catch (error) {
-      if (options?.strict) throw error;
-      // Fall through to IndexedDB blob store if quota/handle error occurs transiently
+      opfsSupportedCache = null;
+      // Only throw immediately if strict mode AND we don't want IDB fallback;
+      // Wait: if strict is requested for primary persistence, try IDB fallback too unless IDB also fails!
+      // Preserve error to throw if IDB fails too.
+      try {
+        await putIdbBlob(key, safeBlob);
+        if (options?.verify) {
+          const check = await getIdbBlob(key);
+          if (!check || check.size !== expectedSize) {
+            throw new Error(`IndexedDB readback verification failed for ${key}`);
+          }
+        }
+        return;
+      } catch (idbErr) {
+        if (options?.strict) throw idbErr instanceof Error ? idbErr : error;
+        throw idbErr;
+      }
     }
   }
-  const db = await openFallbackDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(FALLBACK_STORE, 'readwrite');
-    tx.objectStore(FALLBACK_STORE).put({ key, blob });
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('Failed to write blob'));
-  });
+
+  await putIdbBlob(key, safeBlob);
+  if (options?.verify) {
+    const check = await getIdbBlob(key);
+    if (!check || check.size !== expectedSize) {
+      throw new Error(`IndexedDB readback verification failed for ${key}: expected ${expectedSize}, got ${check?.size ?? 0}`);
+    }
+  }
 }
 
 export async function getBlob(key: string): Promise<Blob | null> {
@@ -121,22 +224,14 @@ export async function getBlob(key: string): Promise<Blob | null> {
       const dir = await walkDir(root, dirs, false);
       if (dir) {
         const fh = await dir.getFileHandle(file, { create: false });
-        return await fh.getFile();
+        const fileBlob = await fh.getFile();
+        if (fileBlob && fileBlob.size > 0) return fileBlob;
       }
     } catch {
-      // Check fallback store too in case written before OPFS was enabled
+      // Check fallback store too in case written to IDB on transient OPFS failure
     }
   }
-  const db = await openFallbackDb();
-  return new Promise<Blob | null>((resolve, reject) => {
-    const tx = db.transaction(FALLBACK_STORE, 'readonly');
-    const req = tx.objectStore(FALLBACK_STORE).get(key);
-    req.onsuccess = () => {
-      const rec = req.result as { key: string; blob: Blob } | undefined;
-      resolve(rec?.blob ?? null);
-    };
-    req.onerror = () => reject(req.error ?? new Error('Failed to read blob'));
-  });
+  return getIdbBlob(key);
 }
 
 export async function deleteBlob(key: string): Promise<void> {
@@ -156,6 +251,7 @@ export async function deleteBlob(key: string): Promise<void> {
     tx.objectStore(FALLBACK_STORE).delete(key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
   });
 }
 
@@ -202,7 +298,7 @@ export async function deletePrefix(prefix: string, options?: { strict?: boolean 
 
 async function listOpfsDirKeys(dir: FileSystemDirectoryHandle, prefix: string, out: Array<{ key: string; size: number }>): Promise<void> {
   const anyDir = dir as unknown as {
-    entries(): AsyncIterable<[string, FileSystemHandle]>;
+    entries?: () => AsyncIterable<[string, FileSystemHandle]>;
   };
   if (typeof anyDir.entries !== 'function') return;
   for await (const [name, handle] of anyDir.entries()) {
@@ -239,22 +335,27 @@ export async function listStorageEntries(prefix = ''): Promise<Array<{ key: stri
     }
   }
 
-  const db = await openFallbackDb();
-  await new Promise<void>((resolve) => {
-    const tx = db.transaction(FALLBACK_STORE, 'readonly');
-    const req = tx.objectStore(FALLBACK_STORE).openCursor();
-    req.onsuccess = () => {
-      const cursor = req.result;
-      if (!cursor) return;
-      const rec = cursor.value as { key: string; blob: Blob };
-      if (!clean || rec.key === clean || rec.key.startsWith(`${clean}/`)) {
-        if (!map.has(rec.key)) map.set(rec.key, rec.blob.size);
-      }
-      cursor.continue();
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
-  });
+  try {
+    const db = await openFallbackDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(FALLBACK_STORE, 'readonly');
+      const req = tx.objectStore(FALLBACK_STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const rec = cursor.value as { key: string; blob?: Blob };
+        if (rec?.key && (!clean || rec.key === clean || rec.key.startsWith(`${clean}/`))) {
+          if (!map.has(rec.key)) map.set(rec.key, rec.blob?.size ?? 0);
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Do not let fallback listing failure block project persistence
+  }
 
   return Array.from(map.entries()).map(([key, size]) => ({ key, size }));
 }

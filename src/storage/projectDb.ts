@@ -50,8 +50,18 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VER);
+    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new DOMException('IndexedDB is unavailable in this environment', 'SecurityError'));
+        return;
+      }
+      let req: IDBOpenDBRequest;
+      try {
+        req = indexedDB.open(DB_NAME, DB_VER);
+      } catch (err) {
+        reject(err);
+        return;
+      }
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
@@ -64,8 +74,24 @@ function openDb(): Promise<IDBDatabase> {
           db.createObjectStore(STORE_HISTORY, { keyPath: 'projectId' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onblocked = () => {
+        reject(new DOMException('Project database open blocked', 'AbortError'));
+      };
       req.onerror = () => reject(req.error ?? new Error('Failed to open project database'));
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
@@ -156,8 +182,13 @@ export function computeInputHash(
 
 export async function saveProject(project: ProjectRecord, signal?: AbortSignal): Promise<ProjectRecord> {
   signal?.throwIfAborted();
-  const entries = await listStorageEntries(`projects/${project.id}`);
-  const storageBytes = entries.reduce((acc, e) => acc + e.size, 0);
+  let storageBytes = project.storageBytes ?? 0;
+  try {
+    const entries = await listStorageEntries(`projects/${project.id}`);
+    storageBytes = entries.reduce((acc, e) => acc + e.size, 0);
+  } catch {
+    // Keep prior byte estimate if storage enumeration fails on restricted WebView
+  }
   const currentHash = computeInputHash(project.frames, project.edits.overrides, project.settings);
   const updatedResult = project.result
     ? { ...project.result, stale: project.result.inputHash !== currentHash }
@@ -174,14 +205,22 @@ export async function saveProject(project: ProjectRecord, signal?: AbortSignal):
   signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-    tx.objectStore(STORE_PROJECTS).put(toStore);
+    const req = tx.objectStore(STORE_PROJECTS).put(toStore);
     const abort = () => {
       try { tx.abort(); } catch { /* The transaction has already settled. */ }
     };
     signal?.addEventListener('abort', abort, { once: true });
+    req.onerror = () => {
+      signal?.removeEventListener('abort', abort);
+      reject(req.error ?? new Error('Failed to write project record'));
+    };
     tx.oncomplete = () => {
       signal?.removeEventListener('abort', abort);
       resolve();
+    };
+    tx.onerror = () => {
+      signal?.removeEventListener('abort', abort);
+      reject(tx.error ?? new Error('Failed to save project'));
     };
     tx.onabort = () => {
       signal?.removeEventListener('abort', abort);

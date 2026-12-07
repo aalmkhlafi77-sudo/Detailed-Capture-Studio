@@ -208,41 +208,65 @@ export async function ingestFrameFile(
   const frameId = `frm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const safeName = sanitizeFilename(sourceFile.name);
   const blobKey = `projects/${projectId}/frames/${frameId}_${safeName}`;
-  await putBlob(blobKey, sourceFile);
-
-  const thumbBlob = await createThumbnailBlob(sourceFile, meta);
   let thumbKey: string | undefined;
-  if (thumbBlob) {
-    thumbKey = `projects/${projectId}/thumbs/${frameId}.jpg`;
-    await putBlob(thumbKey, thumbBlob);
-  }
 
-  let quality;
+  const { deleteBlob, getBlob } = await import('../storage/opfs');
+
   try {
-    const analyzed = await engineBridge.analyzeFrame(sourceFile, meta.orientation);
-    quality = analyzed.quality;
-    if (analyzed.width > 0 && analyzed.height > 0) {
-      meta.width = analyzed.width;
-      meta.height = analyzed.height;
+    await putBlob(blobKey, sourceFile, { strict: true, verify: true });
+    const verifiedBlob = await getBlob(blobKey);
+    if (!verifiedBlob || verifiedBlob.size === 0 || (sourceFile.size > 0 && verifiedBlob.size !== sourceFile.size)) {
+      throw new Error(
+        lang === 'ar'
+          ? `فشل التحقق من حفظ الصورة "${sourceFile.name}" في التخزين المحلي.`
+          : `Storage readback verification failed for "${sourceFile.name}".`
+      );
     }
-  } catch {
-    // Defer quality analysis to registration pass if decode needs fallback
+
+    const thumbBlob = await createThumbnailBlob(sourceFile, meta);
+    if (thumbBlob && thumbBlob.size > 0) {
+      thumbKey = `projects/${projectId}/thumbs/${frameId}.jpg`;
+      try {
+        await putBlob(thumbKey, thumbBlob, { verify: true });
+      } catch {
+        // Thumbnail is optional; clean up partial thumb without failing the verified original
+        await deleteBlob(thumbKey).catch(() => undefined);
+        thumbKey = undefined;
+      }
+    }
+
+    let quality;
+    try {
+      const analyzed = await engineBridge.analyzeFrame(sourceFile, meta.orientation);
+      quality = analyzed.quality;
+      if (analyzed.width > 0 && analyzed.height > 0) {
+        meta.width = analyzed.width;
+        meta.height = analyzed.height;
+      }
+    } catch {
+      // Defer quality analysis to registration pass if decode needs fallback
+    }
+
+    const frame: FrameRecord = {
+      id: frameId,
+      role,
+      name: sourceFile.name,
+      addedAt: new Date().toISOString(),
+      blobKey,
+      thumbKey,
+      meta,
+      quality,
+      included: true,
+      manualPoints: [],
+      hint,
+      reg: role === 'closeup' ? { status: 'pending', reasons: [], warnings: [] } : undefined,
+    };
+
+    return { frame, warnings };
+  } catch (err) {
+    // Clean up any partial orphaned blobs written for this failed frame only
+    await deleteBlob(blobKey).catch(() => undefined);
+    if (thumbKey) await deleteBlob(thumbKey).catch(() => undefined);
+    throw err;
   }
-
-  const frame: FrameRecord = {
-    id: frameId,
-    role,
-    name: sourceFile.name,
-    addedAt: new Date().toISOString(),
-    blobKey,
-    thumbKey,
-    meta,
-    quality,
-    included: true,
-    manualPoints: [],
-    hint,
-    reg: role === 'closeup' ? { status: 'pending', reasons: [], warnings: [] } : undefined,
-  };
-
-  return { frame, warnings };
 }

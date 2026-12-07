@@ -49,6 +49,20 @@ export default function App() {
     setStorageSummary(summary);
   }, []);
 
+  const syncUrlProject = useCallback((projectId: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (projectId) {
+        url.searchParams.set('project', projectId);
+      } else {
+        url.searchParams.delete('project');
+      }
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore if environment forbids replaceState
+    }
+  }, []);
+
   // Load persisted settings, projects & honor ?autostart=1 or ?project=<id>
   useEffect(() => {
     void (async () => {
@@ -62,6 +76,8 @@ export default function App() {
         if (found) {
           setActiveProject(found);
           setRoute('workspace');
+        } else {
+          syncUrlProject(null);
         }
       } else if (params.get('autostart') === '1') {
         const list = await listProjects();
@@ -71,7 +87,7 @@ export default function App() {
         }
       }
     })();
-  }, [refreshData]);
+  }, [refreshData, syncUrlProject]);
 
   // Apply RTL/LTR & Light/Dark class to documentElement cleanly
   useEffect(() => {
@@ -134,10 +150,16 @@ export default function App() {
         referencePoints: [],
         settings: defaultFusionSettings(settings),
         storageBytes: 0,
+        workflow: {
+          mode: 'guided',
+          activeStage: 'register',
+          coverageAccepted: false,
+        },
       };
       const saved = await saveProject(demo);
       await refreshData();
       setActiveProject(saved);
+      syncUrlProject(saved.id);
       setRoute('workspace');
       addToast('success', settings.language === 'ar' ? 'تم إنشاء المشروع التجريبي بنجاح.' : 'Demo project created with sample frames.');
     } catch (err) {
@@ -156,9 +178,13 @@ export default function App() {
           activeRoute={route}
           onGoHome={() => {
             setRoute('home');
+            syncUrlProject(null);
             void refreshData();
           }}
-          onOpenSettings={() => setRoute('settings')}
+          onOpenSettings={() => {
+            setRoute('settings');
+            syncUrlProject(null);
+          }}
           onPrimaryAction={() => {
             if (route === 'workspace' && activeProject) {
               setExportSignal((n) => n + 1);
@@ -193,6 +219,7 @@ export default function App() {
               void getProject(id).then((proj) => {
                 if (proj) {
                   setActiveProject(proj);
+                  syncUrlProject(proj.id);
                   setRoute('workspace');
                 }
               });
@@ -214,6 +241,7 @@ export default function App() {
             }}
             onBack={() => {
               setRoute('home');
+              syncUrlProject(null);
               void refreshData();
             }}
             onToast={addToast}
@@ -246,6 +274,7 @@ export default function App() {
             onCreated={(proj) => {
               setNewDialogOpen(false);
               setActiveProject(proj);
+              syncUrlProject(proj.id);
               setRoute('workspace');
               void refreshData();
             }}

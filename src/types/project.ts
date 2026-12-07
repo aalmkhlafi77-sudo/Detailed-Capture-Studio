@@ -271,6 +271,18 @@ export interface FusionSettings {
 
 export type ProjectStatus = 'draft' | 'registered' | 'fused' | 'processing' | 'error';
 
+export type WorkflowMode = 'guided' | 'advanced';
+export type WorkflowStageId = 'overview' | 'capture' | 'register' | 'coverage' | 'fuse' | 'edit' | 'export';
+
+export interface ProjectWorkflowState {
+  mode: WorkflowMode;
+  activeStage: WorkflowStageId;
+  coverageAccepted?: boolean;
+  coverageAcceptedAt?: string;
+  coverageReportStamp?: string;
+  reviewVisited?: boolean;
+}
+
 export interface ProjectRecord {
   id: string;
   name: string;
@@ -290,6 +302,7 @@ export interface ProjectRecord {
   storageBytes: number;
   planaritySuspect?: boolean;
   lastError?: string;
+  workflow?: ProjectWorkflowState;
 }
 
 export interface AppSettings {

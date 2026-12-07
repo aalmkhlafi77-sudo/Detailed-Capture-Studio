@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Loader2, X } from 'lucide-react';
 import { CATEGORIES, fmtBytes, fmtDims, fmtNum, getDict } from '../../i18n/translations';
-import { defaultFusionSettings, saveProject } from '../../storage/projectDb';
+import { getBlob } from '../../storage/opfs';
+import { defaultFusionSettings, deleteProjectCascade, getProject, saveProject } from '../../storage/projectDb';
 import type { AppSettings, ImageMeta, ProjectCategory, ProjectRecord } from '../../types/project';
 import { ingestFrameFile, inspectImageFile } from '../../utils/frameImport';
 import { CameraCaptureModal } from '../capture/CameraCaptureModal';
@@ -143,8 +144,10 @@ export const NewProjectDialog: React.FC<Props> = ({
     }
     setSubmitting(true);
     setValidationError(null);
+    let createdProjId: string | null = null;
     try {
       const projId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      createdProjId = projId;
       const { frame } = await ingestFrameFile(projId, file, 'overview', undefined, lang);
 
       const parsedLen = Number(refLen);
@@ -182,11 +185,30 @@ export const NewProjectDialog: React.FC<Props> = ({
         referencePoints: [],
         settings: defaultFusionSettings(appSettings),
         storageBytes: 0,
+        workflow: {
+          mode: 'guided',
+          activeStage: 'capture',
+          coverageAccepted: false,
+        },
       };
       const saved = await saveProject(project);
+      const [verifiedProject, verifiedBlob] = await Promise.all([
+        getProject(saved.id),
+        getBlob(frame.blobKey),
+      ]);
+      if (!verifiedProject || !verifiedBlob || verifiedBlob.size === 0) {
+        throw new Error(
+          lang === 'ar'
+            ? 'تم حفظ المشروع مؤقتاً ولكن تعذر استرجاع الصورة الشاملة من التخزين.'
+            : 'Project could not be verified in local storage after saving.'
+        );
+      }
       resetDialogState();
-      onCreated(saved);
+      onCreated(verifiedProject);
     } catch (err) {
+      if (createdProjId) {
+        await deleteProjectCascade(createdProjId).catch(() => undefined);
+      }
       const msg = err instanceof Error ? err.message : 'Failed to create project.';
       setValidationError(msg);
       onError(msg);

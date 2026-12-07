@@ -209,13 +209,15 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenDiagnostic}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-400 hover:bg-sky-500/20"
-              >
-                <span>Run Storage Audit (DC25)</span>
-              </button>
+              {(import.meta.env.DEV || (typeof window !== 'undefined' && window.location.search.includes('diag=1'))) && (
+                <button
+                  type="button"
+                  onClick={onOpenDiagnostic}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-400 hover:bg-sky-500/20"
+                >
+                  <span>{settings.language === 'ar' ? 'فحص التخزين (للمطور)' : 'Storage Diagnostic (Dev)'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
