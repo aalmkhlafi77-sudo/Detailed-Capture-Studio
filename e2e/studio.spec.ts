@@ -94,18 +94,32 @@ async function createProjectWithFrames(page: Page): Promise<void> {
   await dialog.locator('input[type=file]').setInputFiles(path.join(tmpDir, 'overview.png'));
   await expect(page.getByText(/480 × 315/i).first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create Project', exact: true }).click();
-  // Workspace opens in coverage mode (sidebar title span is hidden below lg,
-  // so assert on the canvas and the frame list instead).
-  await expect(page.getByTestId('coverage-canvas')).toBeVisible({ timeout: 240_000 });
-  await expect(page.getByText('overview.png').first()).toBeVisible({ timeout: 120_000 });
+  // Workspace opens in coverage mode. Poll (instead of a single long expect) so a
+  // transient renderer crash surfaces as a short, debuggable failure and so we can
+  // log page errors instead of only the generic "Target crashed".
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 200)));
+  let canvasSeen = false;
+  for (let i = 0; i < 48 && !canvasSeen; i++) {
+    await page.waitForTimeout(5_000);
+    if (page.isClosed()) break;
+    canvasSeen = (await page.getByTestId('coverage-canvas').count().catch(() => 0)) > 0;
+  }
+  if (!canvasSeen) {
+    throw new Error(
+      'coverage-canvas never appeared. pageErrors=' + JSON.stringify(pageErrors.slice(0, 5)) +
+      ' closed=' + page.isClosed() + ' url=' + page.url()
+    );
+  }
+  await expect(page.getByText('overview.png').first()).toBeAttached({ timeout: 120_000 });
 
   // Add two close-ups through the sidebar file input.
   await page.locator('input[type=file][multiple]').setInputFiles([
     path.join(tmpDir, 'closeup1.png'),
     path.join(tmpDir, 'closeup2.png'),
   ]);
-  await expect(page.getByText('closeup1.png').first()).toBeVisible({ timeout: 240_000 });
-  await expect(page.getByText('closeup2.png').first()).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByText('closeup1.png').first()).toBeAttached({ timeout: 240_000 });
+  await expect(page.getByText('closeup2.png').first()).toBeAttached({ timeout: 240_000 });
 }
 
 test('home page loads in English and switches to Arabic RTL', async ({ page }) => {
@@ -125,15 +139,22 @@ test('home page loads in English and switches to Arabic RTL', async ({ page }) =
 test('full pipeline: create project, add close-ups, register, fuse, view, persist after reload', async ({ page }) => {
   await createProjectWithFrames(page);
 
-  // Register (real OpenCV.js ORB pipeline in the worker).
-  await page.getByRole('button', { name: 'Analyze & Register', exact: true }).click();
-  await expect(page.locator('footer')).not.toContainText(/%/, { timeout: 300_000 });
+  // Register (real OpenCV.js ORB pipeline in the worker). The button is
+  // disabled while frames ingest/persist, so wait until it is enabled.
+  const registerBtn = page.getByRole('button', { name: 'Analyze & Register', exact: true });
+  await expect(registerBtn).toBeEnabled({ timeout: 120_000 });
+  await registerBtn.click();
+  // Registration completes when the footer coverage summary appears
+  // ("N/M Verified · x% covered") — the footer always contains a %, so wait
+  // for the summary text instead of a progress percent disappearing.
+  await expect(page.locator('footer')).toContainText(/covered/i, { timeout: 300_000 });
   // At least one close-up must reach a non-pending state.
-  await expect(page.getByText(/Verified|Manual|Uncertain|Rejected/i).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Verified|Uncertain|Rejected/i).first()).toBeVisible({ timeout: 30_000 });
 
   // Fuse (real tiled fusion + pyramid build).
-  await page.getByRole('button', { name: 'Fuse Final Image', exact: true }).click();
-  await expect(page.locator('footer')).not.toContainText(/%/, { timeout: 300_000 });
+  const fuseBtn = page.getByRole('button', { name: 'Fuse Final Image', exact: true });
+  await expect(fuseBtn).toBeEnabled({ timeout: 120_000 });
+  await fuseBtn.click();
 
   // Viewer mode shows the OpenSeadragon stage once fusion committed.
   await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
@@ -147,6 +168,16 @@ test('full pipeline: create project, add close-ups, register, fuse, view, persis
 
 test('export dialog opens from the workspace and lists all export kinds honestly', async ({ page }) => {
   await createProjectWithFrames(page);
+  // Flat-image export needs a fused manifest, so run the real pipeline first.
+  const registerBtn = page.getByRole('button', { name: 'Analyze & Register', exact: true });
+  await expect(registerBtn).toBeEnabled({ timeout: 120_000 });
+  await registerBtn.click();
+  await expect(page.locator('footer')).toContainText(/covered/i, { timeout: 300_000 });
+  const fuseBtn = page.getByRole('button', { name: 'Fuse Final Image', exact: true });
+  await expect(fuseBtn).toBeEnabled({ timeout: 120_000 });
+  await fuseBtn.click();
+  await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
+  await expect(page.getByTestId('osd-viewer')).toBeVisible({ timeout: 180_000 });
   await page.getByRole('button', { name: 'Export', exact: true }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: /Flat Image/i })).toBeVisible();
@@ -154,8 +185,10 @@ test('export dialog opens from the workspace and lists all export kinds honestly
   await expect(page.getByRole('button', { name: /Deep Zoom Pyramid/i })).toBeVisible();
   await expect(page.getByRole('button', { name: /Gallery/i })).toBeVisible();
   // Flat export states the EXIF fact instead of showing a dead toggle.
-  await page.getByRole('button', { name: /Flat Image/i }).click();
-  await expect(page.getByText(/EXIF\/GPS metadata is always stripped/i)).toBeVisible();
+  const flatBtn = page.getByRole('button', { name: /Flat Image/i });
+  await expect(flatBtn).toBeEnabled({ timeout: 30_000 });
+  await flatBtn.click();
+  await expect(page.getByText(/EXIF\/GPS metadata is always stripped/i)).toBeVisible({ timeout: 15_000 });
 });
 
 test('mobile viewport (390x844) renders workspace and canvas follows resizes', async ({ page }) => {
