@@ -98,6 +98,9 @@ export const ExportDialog: React.FC<Props> = ({
           defaultTheme: appSettings.theme,
           includeMeasurements,
           includeSourceFrames: includeRawSources,
+          // Only strips metadata from the *gallery's* raw-source copies; the
+          // .dcap.zip backup always keeps originals byte-identical.
+          stripExif: includeRawSources && stripExif,
           onProgress: (_f, lbl) => setProgressText(lbl),
         });
         triggerDownload(blob, `${baseName}_interactive_gallery.zip`);
@@ -227,15 +230,11 @@ export const ExportDialog: React.FC<Props> = ({
                 />
                 <span>{dict.includeMeasuresToggle}</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={stripExif}
-                  onChange={(e) => setStripExif(e.target.checked)}
-                  className="accent-sky-600"
-                />
-                <span>{dict.stripExifToggle}</span>
-              </label>
+              {/* Flat exports are re-encoded through a canvas, which always drops
+                  EXIF/GPS — shown as a fact, not as an ineffective toggle. */}
+              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                {dict.exifFlatAlwaysStripped}
+              </p>
             </div>
           )}
 
@@ -277,6 +276,17 @@ export const ExportDialog: React.FC<Props> = ({
                 />
                 <span>{dict.includeRawSourcesToggle}</span>
               </label>
+              {includeRawSources && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stripExif}
+                    onChange={(e) => setStripExif(e.target.checked)}
+                    className="accent-sky-600"
+                  />
+                  <span>{dict.stripExifToggle}</span>
+                </label>
+              )}
             </div>
           )}
 
