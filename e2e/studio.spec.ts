@@ -129,6 +129,12 @@ test('home page loads in English and switches to Arabic RTL', async ({ page }) =
   await expect(page.getByText(/No capture projects yet/i).first()).toBeVisible({ timeout: 30_000 });
   const before = await page.evaluate(() => document.documentElement.dir);
   expect(before).toBe('ltr');
+  const themeControl = page.getByRole('button', { name: /^(Dark|Light) Studio$/ });
+  const initialDark = await page.locator('html').evaluate((html) => html.classList.contains('dark'));
+  await themeControl.click();
+  await expect.poll(() => page.locator('html').evaluate((html) => html.classList.contains('dark'))).toBe(!initialDark);
+  await themeControl.click();
+  await expect.poll(() => page.locator('html').evaluate((html) => html.classList.contains('dark'))).toBe(initialDark);
   await page
     .getByRole('button', { name: /العربية|English/i })
     .first()
@@ -148,8 +154,7 @@ test('full pipeline: create project, add close-ups, register, fuse, view, persis
   // ("N/M Verified · x% covered") — the footer always contains a %, so wait
   // for the summary text instead of a progress percent disappearing.
   await expect(page.locator('footer')).toContainText(/covered/i, { timeout: 300_000 });
-  // At least one close-up must reach a non-pending state.
-  await expect(page.getByText(/Verified|Uncertain|Rejected/i).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('footer')).toContainText(/2\/2 Verified/i);
 
   // Fuse (real tiled fusion + pyramid build).
   const fuseBtn = page.getByRole('button', { name: 'Fuse Final Image', exact: true });
@@ -159,11 +164,18 @@ test('full pipeline: create project, add close-ups, register, fuse, view, persis
   // Viewer mode shows the OpenSeadragon stage once fusion committed.
   await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
   await expect(page.getByTestId('osd-viewer')).toBeVisible({ timeout: 120_000 });
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.getByTestId('compare-stage')).toBeVisible();
+  await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
 
   // Reload: project must persist (local-first storage).
   await page.reload();
   await page.waitForLoadState('networkidle');
-  await expect(page.getByText('E2E Textured Rug').first()).toBeVisible({ timeout: 60_000 });
+  const saved = page.locator('article').filter({ hasText: 'E2E Textured Rug' });
+  await expect(saved).toBeVisible({ timeout: 60_000 });
+  await saved.getByRole('button', { name: 'Open Studio', exact: true }).click();
+  await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
+  await expect(page.getByTestId('osd-viewer')).toBeVisible({ timeout: 60_000 });
 });
 
 test('export dialog opens from the workspace and lists all export kinds honestly', async ({ page }) => {
@@ -189,6 +201,37 @@ test('export dialog opens from the workspace and lists all export kinds honestly
   await expect(flatBtn).toBeEnabled({ timeout: 30_000 });
   await flatBtn.click();
   await expect(page.getByText(/EXIF\/GPS metadata is always stripped/i)).toBeVisible({ timeout: 15_000 });
+  const generate = page.getByRole('button', { name: 'Generate & Download', exact: true });
+  const flat = page.waitForEvent('download');
+  await generate.click();
+  const flatDownload = await flat;
+  expect(flatDownload.suggestedFilename()).toMatch(/\.(png|jpe?g|tiff?)$/i);
+  expect(fs.statSync((await flatDownload.path())!).size).toBeGreaterThan(100);
+
+  await page.getByRole('button', { name: /Project Backup/i }).click();
+  const backup = page.waitForEvent('download');
+  await generate.click();
+  const backupDownload = await backup;
+  const archivePath = path.join(tmpDir, backupDownload.suggestedFilename());
+  await backupDownload.saveAs(archivePath);
+  await page.getByRole('dialog').getByText('Cancel', { exact: true }).click();
+  await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+  await page.locator('input[accept*="dcap.zip"]').setInputFiles(archivePath);
+  await expect(page.getByText(/E2E Textured Rug imported/i)).toBeVisible();
+  await expect(page.getByText('closeup1.png').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
+  await expect(page.getByTestId('osd-viewer')).toBeVisible();
+});
+
+test('the workspace cancels an actual registration job and remains usable', async ({ page }) => {
+  await createProjectWithFrames(page);
+  const register = page.getByRole('button', { name: 'Analyze & Register', exact: true });
+  await expect(register).toBeEnabled();
+  await register.click();
+  await page.getByRole('button', { name: 'Cancel Job', exact: true }).click();
+  await expect(page.getByText('Job cancelled.', { exact: true })).toBeVisible();
+  await expect(register).toBeEnabled();
+  await expect(page.getByTestId('coverage-canvas')).toBeVisible();
 });
 
 test('mobile viewport (390x844) renders workspace and canvas follows resizes', async ({ page }) => {
