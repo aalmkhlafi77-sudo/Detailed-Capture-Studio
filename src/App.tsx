@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DiagnosticPanel } from './components/DiagnosticPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator, UpdatePromptBanner } from './components/PWAComponents';
 import { ToastHub, type ToastMessage } from './components/ToastHub';
@@ -32,6 +33,7 @@ export default function App() {
   const [exportSignal, setExportSignal] = useState(0);
   const [storageSummary, setStorageSummary] = useState<StorageSummary | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [diagnosticOpen, setDiagnosticOpen] = useState(false);
 
   const addToast = useCallback((kind: ToastMessage['kind'], text: string) => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -226,8 +228,14 @@ export default function App() {
             onRefreshStorage={refreshData}
             onBack={() => setRoute('home')}
             onToast={addToast}
+            onOpenDiagnostic={() => setDiagnosticOpen(true)}
           />
         )}
+
+        <DiagnosticPanel
+          open={diagnosticOpen}
+          onClose={() => setDiagnosticOpen(false)}
+        />
 
         {newDialogOpen && (
           <NewProjectDialog

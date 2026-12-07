@@ -15,6 +15,7 @@ interface Props {
   onRefreshStorage: () => Promise<void>;
   onBack: () => void;
   onToast: (kind: 'info' | 'success' | 'warning' | 'error', text: string) => void;
+  onOpenDiagnostic: () => void;
 }
 
 export const SettingsDialog: React.FC<Props> = ({
@@ -24,6 +25,7 @@ export const SettingsDialog: React.FC<Props> = ({
   onRefreshStorage,
   onBack,
   onToast,
+  onOpenDiagnostic,
 }) => {
   const dict = getDict(settings.language);
   const [tab, setTab] = useState<'general' | 'engine' | 'licenses'>('general');
@@ -207,6 +209,13 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenDiagnostic}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-400 hover:bg-sky-500/20"
+              >
+                <span>Run Storage Audit (DC25)</span>
+              </button>
               <button
                 type="button"
                 onClick={async () => {
