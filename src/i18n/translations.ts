@@ -42,7 +42,7 @@ export const CATEGORIES: Array<{ id: ProjectCategory; en: string; ar: string }> 
 ];
 
 export const EN_DICT = {
-  appName: 'Detailed Capture Studio',
+  appName: 'Magic Studio',
   appTagline: 'Multi-frame optical detail fusion & deep-zoom archival studio',
   projectsNav: 'Projects',
   settingsNav: 'Settings',
@@ -339,7 +339,7 @@ export const EN_DICT = {
 };
 
 export const AR_DICT: Record<keyof typeof EN_DICT, string> = {
-  appName: 'استوديو التصوير فائق التفاصيل',
+  appName: 'ماجيك ستوديو',
   appTagline: 'دمج بصري متعدد الإطارات وعارض تكبير عميق محلي بالكامل',
   projectsNav: 'المشاريع',
   settingsNav: 'الإعدادات',

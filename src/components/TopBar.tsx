@@ -1,4 +1,5 @@
 import React from 'react';
+import { BrandLogo } from './BrandLogo';
 import { getDict } from '../i18n/translations';
 import type { Language } from '../types/project';
 
@@ -27,22 +28,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="h-16 glass border-b border-[hsla(var(--border),0.65)] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-8 shrink-0 z-30">
-      {/* Zone 1: Single-line brand wordmark with VELORA emblem */}
+      {/* Zone 1: Magic Studio RTL mark + localized accessible home action */}
       <button
         type="button"
         onClick={onGoHome}
-        className="inline-flex items-center gap-2 font-display text-sm sm:text-xl font-bold tracking-tight min-w-0 max-w-[44vw] sm:max-w-none hover:opacity-90 transition-opacity text-start cursor-pointer"
+        aria-label={lang === 'ar' ? 'ماجيك ستوديو — الرئيسية' : 'Magic Studio — Home'}
+        className="inline-flex min-w-0 max-w-[40vw] items-center text-start transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] sm:max-w-none"
       >
-        <svg className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="url(#studioLogoGrad)" strokeWidth="2" aria-hidden="true">
-          <defs>
-            <linearGradient id="studioLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="hsl(280, 70%, 65%)" />
-              <stop offset="100%" stopColor="hsl(340, 75%, 70%)" />
-            </linearGradient>
-          </defs>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-        </svg>
-        <span className="gradient-text truncate">{dict.appName}</span>
+        <BrandLogo />
       </button>
 
       {/* Zone 2: Concise text navigation links */}

@@ -11,11 +11,11 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'brand/magic-studio-mark.webp'],
         manifest: {
           id: '/',
-          name: 'Detailed Capture Studio',
-          short_name: 'DetailCap',
+          name: 'Magic Studio — ماجيك ستوديو',
+          short_name: 'Magic Studio',
           description: 'Combine an overview photo with overlapping close-ups into a deeply zoomable image using local computer vision.',
           theme_color: '#0b1120',
           background_color: '#090d16',
