@@ -354,7 +354,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
         ctx.beginPath();
         ctx.arc(ix, iy, 8, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = '#0ea5e9';
+        ctx.strokeStyle = '#c084fc';
         ctx.beginPath();
         ctx.arc(ix, iy, 5, 0, Math.PI * 2);
         ctx.stroke();
@@ -413,11 +413,11 @@ export const DeepZoomViewer: React.FC<Props> = ({
       const sx = Math.round(vw * splitPos);
       drawOverviewRegion(0, 0, vw, vh, cam, { x: 0, y: 0, w: sx, h: vh });
       drawFusedRegion(0, 0, vw, vh, cam, { x: sx, y: 0, w: vw - sx, h: vh });
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = '#c084fc';
       ctx.fillRect(sx - 1, 0, 2, vh);
       ctx.beginPath();
       ctx.arc(sx, vh * 0.5, 12, 0, Math.PI * 2);
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = '#9333ea';
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
@@ -426,11 +426,11 @@ export const DeepZoomViewer: React.FC<Props> = ({
       const sy = Math.round(vh * splitPos);
       drawOverviewRegion(0, 0, vw, vh, cam, { x: 0, y: 0, w: vw, h: sy });
       drawFusedRegion(0, 0, vw, vh, cam, { x: 0, y: sy, w: vw, h: vh - sy });
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = '#c084fc';
       ctx.fillRect(0, sy - 1, vw, 2);
       ctx.beginPath();
       ctx.arc(vw * 0.5, sy, 12, 0, Math.PI * 2);
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = '#9333ea';
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
@@ -441,13 +441,13 @@ export const DeepZoomViewer: React.FC<Props> = ({
   if (!manifest) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center max-w-md mx-auto space-y-3">
-        <Layers className="w-8 h-8 text-slate-400" />
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{dict.noFusionYetTitle}</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">{dict.noFusionYetBody}</p>
+        <Layers className="w-8 h-8 text-[hsl(var(--primary))]" />
+        <h2 className="text-base font-display font-bold">{dict.noFusionYetTitle}</h2>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">{dict.noFusionYetBody}</p>
         <button
           type="button"
           onClick={onGoCoverage}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="btn-secondary px-4 py-2 text-xs"
         >
           {dict.modeCoverage}
         </button>
@@ -587,7 +587,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
       )}
 
       {/* Toolbar */}
-      <div className="px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3 sm:px-4 py-2 glass border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2">
         {mode === 'viewer' && (
           <>
             <div className="flex items-center gap-1.5">
@@ -595,7 +595,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => osdViewerRef.current?.viewport.zoomBy(0.75)}
-                className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="icon-btn w-7 h-7"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -604,14 +604,14 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => osdViewerRef.current?.viewport.zoomBy(1.35)}
-                className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="icon-btn w-7 h-7"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => osdViewerRef.current?.viewport.goHome()}
-                className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium"
+                className="btn-secondary px-3 py-1 text-xs"
               >
                 {dict.fitScreen}
               </button>
@@ -622,14 +622,14 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   if (!v) return;
                   v.viewport.zoomTo(v.viewport.imageToViewportZoom(1.0));
                 }}
-                className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-mono tabular-nums"
+                className="btn-secondary px-3 py-1 text-xs font-mono tabular-nums"
               >
                 {dict.zoom100}
               </button>
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3">
-              <span dir="ltr" className="text-xs font-mono tabular-nums text-slate-500">
+              <span dir="ltr" className="text-xs font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
                 {fmtDims(manifest.width, manifest.height)} · {fmtNum(manifest.stats.outputMP, 1)} MP · {fmtNum(manifest.scale, 2)}x
               </span>
               <button
@@ -642,7 +642,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   }
                 }}
                 aria-label={dict.fullscreen}
-                className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+                className="icon-btn w-7 h-7"
               >
                 {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
@@ -652,7 +652,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
 
         {mode === 'compare' && (
           <>
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg overflow-x-auto max-w-full">
+            <div className="flex items-center gap-1 bg-[hsla(var(--muted),0.7)] border border-[hsl(var(--border))] p-1 rounded-full overflow-x-auto max-w-full">
               {(
                 [
                   { id: 'split_v', label: dict.compareSplitV },
@@ -670,10 +670,10 @@ export const DeepZoomViewer: React.FC<Props> = ({
                     setCompareStyle(opt.id);
                     if (opt.id === 'toggle') setToggleFused((v) => !v);
                   }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                     compareStyle === opt.id
-                      ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
+                      : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                   }`}
                 >
                   {opt.label}
@@ -691,14 +691,14 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   step={0.01}
                   value={splitPos}
                   onChange={(e) => setSplitPos(Number(e.target.value))}
-                  className="w-24 sm:w-28 accent-sky-600"
+                  className="w-24 sm:w-28 accent-[hsl(var(--primary))]"
                 />
               )}
               <button
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => setCam((c) => ({ ...c, zoom: Math.max(0.6, c.zoom * 0.78) }))}
-                className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
+                className="icon-btn w-7 h-7"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -706,7 +706,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => setCam((c) => ({ ...c, zoom: Math.min(8, c.zoom * 1.4) }))}
-                className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
+                className="icon-btn w-7 h-7"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -714,7 +714,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 type="button"
                 aria-label={dict.resetView}
                 onClick={() => setCam({ cx: 0.5, cy: 0.5, zoom: 1 })}
-                className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
+                className="icon-btn w-7 h-7"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -724,16 +724,18 @@ export const DeepZoomViewer: React.FC<Props> = ({
 
         {mode === 'sourcemap' && (
           <>
-            <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-              <Crosshair className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <p className="text-xs text-[hsl(var(--muted-foreground))] flex items-center gap-1.5">
+              <Crosshair className="w-3.5 h-3.5 text-[hsl(var(--primary))] shrink-0" />
               <span>{dict.sourceInspectHint}</span>
             </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowColorOverlay((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                  showColorOverlay ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-300' : 'border-slate-300 dark:border-slate-700'
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  showColorOverlay
+                    ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                    : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -743,7 +745,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => void onClearOverrides()}
-                  className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium"
+                  className="btn-secondary px-3 py-1 text-xs"
                 >
                   {dict.clearOverrides} (<bdi dir="ltr">{project.edits.overrides.length}</bdi>)
                 </button>
@@ -759,11 +761,11 @@ export const DeepZoomViewer: React.FC<Props> = ({
           ref={osdContainerRef}
           data-testid="osd-viewer"
           style={{ filter: hasColorFilter ? `url(#${colorFilterId})` : undefined }}
-          className="flex-1 min-h-[300px] bg-slate-950 relative"
+          className="flex-1 min-h-[300px] bg-[#0a0710] relative"
         />
       ) : (
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
-          <div className={`${mode === 'sourcemap' && inspected ? 'lg:col-span-8' : 'lg:col-span-12'} relative min-h-[260px] bg-[#070b12]`}>
+          <div className={`${mode === 'sourcemap' && inspected ? 'lg:col-span-8' : 'lg:col-span-12'} relative min-h-[260px] bg-[#0a0710]`}>
             <canvas
               ref={compareCanvasRef}
               data-testid={mode === 'compare' ? 'compare-stage' : 'source-map-canvas'}
@@ -781,10 +783,10 @@ export const DeepZoomViewer: React.FC<Props> = ({
           </div>
 
           {mode === 'sourcemap' && inspected && (
-            <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-4 space-y-4 overflow-y-auto text-xs max-h-[42vh] lg:max-h-none">
+            <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 space-y-4 overflow-y-auto text-xs max-h-[42vh] lg:max-h-none">
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1">
-                  <div className="text-slate-500">{dict.selectedCoord}</div>
+                  <div className="text-[hsl(var(--muted-foreground))]">{dict.selectedCoord}</div>
                   <div dir="ltr" className="font-mono tabular-nums font-semibold">
                     ({Math.round(inspected.ox)}, {Math.round(inspected.oy)}) px
                   </div>
@@ -793,13 +795,13 @@ export const DeepZoomViewer: React.FC<Props> = ({
                   type="button"
                   onClick={() => setInspected(null)}
                   aria-label={dict.closePanel}
-                  className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="icon-btn w-7 h-7"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] p-3.5 space-y-2.5">
                 {inspected.data.isOverviewOnly ? (
                   <div className="font-medium text-amber-600 dark:text-amber-300">
                     {dict.fallbackOverviewLabel}
@@ -807,7 +809,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                 ) : inspected.data.source ? (
                   <>
                     <div className="font-semibold text-sm">{inspected.data.source.name}</div>
-                    <div className="text-slate-500 font-mono tabular-nums">
+                    <div className="text-[hsl(var(--muted-foreground))] font-mono tabular-nums">
                       <bdi dir="ltr">
                         ({Math.round(inspected.data.source.fx)}, {Math.round(inspected.data.source.fy)}) · {fmtNum(inspected.data.source.scale, 2)}x
                       </bdi>
@@ -824,7 +826,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                             onOpenFrameInspector(f.id);
                           }
                         }}
-                        className="rounded border border-slate-300 dark:border-slate-700 px-2 py-1 font-medium"
+                        className="btn-secondary px-2.5 py-1 text-xs"
                       >
                         {dict.viewSource100}
                       </button>
@@ -840,7 +842,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                             mode: 'exclude',
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 px-2 py-1"
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-400/50 bg-rose-500/10 text-rose-600 dark:text-rose-300 px-2.5 py-1 font-medium"
                       >
                         <Ban className="w-3 h-3" />
                         <span>{dict.excludeSourceHere}</span>
@@ -851,18 +853,18 @@ export const DeepZoomViewer: React.FC<Props> = ({
               </div>
 
               {inspected.data.candidates.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="font-semibold text-slate-600 dark:text-slate-300">{dict.candidateSources}</div>
+                <div className="space-y-2">
+                  <div className="font-semibold text-[hsl(var(--muted-foreground))]">{dict.candidateSources}</div>
                   {inspected.data.candidates.map((cand) => (
                     <div
                       key={cand.id}
-                      className="flex items-center justify-between gap-2 rounded border border-slate-200 dark:border-slate-800 px-2.5 py-1.5"
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.3)] px-3 py-2"
                     >
                       <div className="min-w-0">
                         <div className="truncate font-medium">
                           {cand.name} {cand.used ? `(${dict.activeTag})` : ''}
                         </div>
-                        <div dir="ltr" className="text-slate-500 font-mono tabular-nums">
+                        <div dir="ltr" className="text-[hsl(var(--muted-foreground))] font-mono tabular-nums">
                           {fmtNum(cand.scale, 2)}x
                         </div>
                       </div>
@@ -879,7 +881,7 @@ export const DeepZoomViewer: React.FC<Props> = ({
                               mode: 'prefer',
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded border border-sky-500/50 text-sky-600 dark:text-sky-300 px-2 py-1 shrink-0"
+                          className="inline-flex items-center gap-1 rounded-full border border-[hsla(var(--primary),0.5)] bg-[hsla(var(--primary),0.1)] text-[hsl(var(--primary))] px-2.5 py-1 font-medium shrink-0"
                         >
                           <Check className="w-3 h-3" />
                           <span>{dict.preferSourceHere}</span>
@@ -916,22 +918,22 @@ const SourceLightboxModal: React.FC<{
 }> = ({ frame, fx, fy, closeLabel, onClose }) => {
   const url = useBlobUrl(frame.blobKey);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4">
-      <div className="max-w-3xl w-full max-h-[90dvh] rounded-xl border border-slate-700 bg-[#0b1120] text-slate-100 overflow-hidden shadow-2xl flex flex-col">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-sm shrink-0">
-          <span className="font-semibold truncate">
-            {frame.name} — <bdi dir="ltr">({Math.round(fx)}, {Math.round(fy)}) px</bdi>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+      <div className="max-w-3xl w-full max-h-[90dvh] rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))] overflow-hidden shadow-elevated flex flex-col">
+        <div className="px-5 py-3.5 border-b border-[hsl(var(--border))] flex items-center justify-between text-sm shrink-0">
+          <span className="font-display font-bold truncate">
+            {frame.name} — <bdi dir="ltr" className="font-mono text-xs text-[hsl(var(--muted-foreground))]">({Math.round(fx)}, {Math.round(fy)}) px</bdi>
           </span>
-          <button type="button" onClick={onClose} aria-label={closeLabel} className="p-1 rounded hover:bg-slate-800 shrink-0">
+          <button type="button" onClick={onClose} aria-label={closeLabel} className="icon-btn w-8 h-8 shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4 flex items-center justify-center flex-1 min-h-0 overflow-auto">
+        <div className="p-4 flex items-center justify-center flex-1 min-h-0 overflow-auto bg-[#0a0710]/90">
           {url && (
             <img
               src={url}
               alt={frame.name}
-              className="max-w-full h-auto rounded border border-slate-800"
+              className="max-w-full h-auto rounded-2xl border border-white/10"
             />
           )}
         </div>

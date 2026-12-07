@@ -312,7 +312,7 @@ export const EditorPanel: React.FC<Props> = ({
         ctx.rect(ox, oy, drawW, drawH);
         ctx.rect(rx, ry, rw, rh);
         ctx.fill('evenodd');
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 2;
         ctx.strokeRect(rx, ry, rw, rh);
         ctx.restore();
@@ -329,13 +329,13 @@ export const EditorPanel: React.FC<Props> = ({
         const p1 = toScreen(cal.x1, cal.y1);
         const p2 = toScreen(cal.x2, cal.y2);
         ctx.save();
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
-        ctx.fillStyle = '#0284c7';
+        ctx.fillStyle = '#a855f7';
         ctx.font = '600 11px "JetBrains Mono", monospace';
         ctx.fillText(`REF: ${cal.length} ${cal.unit}`, (p1.x + p2.x) * 0.5 + 6, (p1.y + p2.y) * 0.5 - 6);
         ctx.restore();
@@ -366,7 +366,7 @@ export const EditorPanel: React.FC<Props> = ({
         const tw = ctx.measureText(text).width + 10;
         const mx = (p1.x + p2.x) * 0.5;
         const my = (p1.y + p2.y) * 0.5;
-        ctx.fillStyle = 'rgba(9,13,22,0.85)';
+        ctx.fillStyle = 'rgba(14, 10, 22, 0.88)';
         ctx.fillRect(mx - tw * 0.5, my - 22, tw, 18);
         ctx.fillStyle = '#fef3c7';
         ctx.fillText(text, mx - tw * 0.5 + 5, my - 9);
@@ -376,7 +376,7 @@ export const EditorPanel: React.FC<Props> = ({
       if (draftStart) {
         const p1 = toScreen(draftStart.x, draftStart.y);
         ctx.save();
-        ctx.fillStyle = '#38bdf8';
+        ctx.fillStyle = '#c084fc';
         ctx.beginPath();
         ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -592,13 +592,13 @@ export const EditorPanel: React.FC<Props> = ({
   return (
     <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-12">
       {/* Left/Main Interactive Preview */}
-      <div className="lg:col-span-8 flex flex-col h-[52dvh] min-h-[270px] lg:h-auto lg:min-h-0 shrink-0 bg-slate-100 dark:bg-[#070b12]">
-        <div className="px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-2">
+      <div className="lg:col-span-8 flex flex-col h-[52dvh] min-h-[270px] lg:h-auto lg:min-h-0 shrink-0 bg-[hsla(var(--muted),0.35)] dark:bg-[#0a0710]">
+        <div className="px-3 sm:px-4 py-2 glass border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onUpdateEdits({ ...project.edits, rot90: (project.edits.rot90 + 1) % 4 }, true)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs"
+              className="btn-secondary px-3 py-1 text-xs"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>{dict.rotate90}</span>
@@ -606,8 +606,10 @@ export const EditorPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onUpdateEdits({ ...project.edits, flipH: !project.edits.flipH }, true)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs ${
-                project.edits.flipH ? 'border-sky-500 bg-sky-500/10 text-sky-500' : 'border-slate-300 dark:border-slate-700'
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                project.edits.flipH
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))] text-[hsl(var(--foreground))] hover:bg-[hsla(var(--muted),0.6)]'
               }`}
             >
               <FlipHorizontal className="w-3.5 h-3.5" />
@@ -616,8 +618,10 @@ export const EditorPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onUpdateEdits({ ...project.edits, flipV: !project.edits.flipV }, true)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs ${
-                project.edits.flipV ? 'border-sky-500 bg-sky-500/10 text-sky-500' : 'border-slate-300 dark:border-slate-700'
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                project.edits.flipV
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))] text-[hsl(var(--foreground))] hover:bg-[hsla(var(--muted),0.6)]'
               }`}
             >
               <FlipVertical className="w-3.5 h-3.5" />
@@ -630,10 +634,10 @@ export const EditorPanel: React.FC<Props> = ({
                 setCropDraft(null);
                 setTool(tool === 'crop' ? 'none' : 'crop');
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs ${
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                 tool === 'crop' || project.edits.crop
-                  ? 'border-sky-500 bg-sky-500/10 text-sky-500'
-                  : 'border-slate-300 dark:border-slate-700'
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))] text-[hsl(var(--foreground))] hover:bg-[hsla(var(--muted),0.6)]'
               }`}
             >
               <Crop className="w-3.5 h-3.5" />
@@ -643,7 +647,7 @@ export const EditorPanel: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => onUpdateEdits({ ...project.edits, crop: undefined }, true)}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                className="btn-secondary px-2.5 py-1 text-xs text-[hsl(var(--muted-foreground))]"
               >
                 <span>{dict.clearCrop}</span>
               </button>
@@ -655,7 +659,7 @@ export const EditorPanel: React.FC<Props> = ({
               type="button"
               aria-label="Zoom out"
               onClick={() => setCam((c) => ({ ...c, zoom: Math.max(0.8, c.zoom * 0.8) }))}
-              className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+              className="icon-btn w-7 h-7"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -663,7 +667,7 @@ export const EditorPanel: React.FC<Props> = ({
               type="button"
               aria-label="Zoom in"
               onClick={() => setCam((c) => ({ ...c, zoom: Math.min(8, c.zoom * 1.25) }))}
-              className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700"
+              className="icon-btn w-7 h-7"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -671,7 +675,7 @@ export const EditorPanel: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setCam({ zoom: 1, cx: 0.5, cy: 0.5 })}
-                className="rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs"
+                className="btn-secondary px-2.5 py-1 text-xs"
               >
                 {dict.resetView}
               </button>
@@ -680,7 +684,7 @@ export const EditorPanel: React.FC<Props> = ({
               type="button"
               disabled={!canUndo}
               onClick={onUndo}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs disabled:opacity-40"
+              className="btn-secondary px-2.5 py-1 text-xs"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>{dict.undo}</span>
@@ -689,7 +693,7 @@ export const EditorPanel: React.FC<Props> = ({
               type="button"
               disabled={!canRedo}
               onClick={onRedo}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs disabled:opacity-40"
+              className="btn-secondary px-2.5 py-1 text-xs"
             >
               <Redo2 className="w-3.5 h-3.5" />
               <span>{dict.redo}</span>
@@ -697,7 +701,7 @@ export const EditorPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={onResetEdits}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              className="btn-secondary px-2.5 py-1 text-xs text-[hsl(var(--muted-foreground))]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{dict.resetEdits}</span>
@@ -723,18 +727,18 @@ export const EditorPanel: React.FC<Props> = ({
             className={`w-full h-full block ${tool === 'none' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
           />
           {previewLoading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100/80 dark:bg-[#070b12]/80 text-xs text-slate-600 dark:text-slate-300">
-              <Loader2 className="w-5 h-5 animate-spin text-sky-500" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[hsla(var(--background),0.8)] backdrop-blur-xs text-xs text-[hsl(var(--muted-foreground))]">
+              <Loader2 className="w-5 h-5 animate-spin text-[hsl(var(--primary))]" />
               <span>{dict.loadingPreview}</span>
             </div>
           )}
           {!previewLoading && previewError && (
-            <div className="absolute inset-0 flex items-center justify-center p-4 text-xs text-red-600 dark:text-red-400">
+            <div className="absolute inset-0 flex items-center justify-center p-4 text-xs text-rose-600 dark:text-rose-400">
               {previewError}
             </div>
           )}
           {tool !== 'none' && (
-            <div className="pointer-events-none absolute top-3 start-3 rounded-md bg-black/80 text-white px-3 py-1.5 text-xs">
+            <div className="pointer-events-none absolute top-3 start-3 rounded-full bg-black/80 border border-white/15 text-white px-3.5 py-1.5 text-xs shadow">
               {tool === 'crop'
                 ? dict.cropHint
                 : draftStart
@@ -746,9 +750,9 @@ export const EditorPanel: React.FC<Props> = ({
       </div>
 
       {/* Right Edit & Measurement Controls */}
-      <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] lg:overflow-y-auto p-4 space-y-5 shrink-0">
+      <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-s border-[hsl(var(--border))] bg-[hsl(var(--card))] lg:overflow-y-auto p-4 sm:p-5 space-y-5 shrink-0">
         <div className="space-y-3">
-          <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">{dict.editsColor}</h3>
+          <h3 className="text-xs font-display font-bold uppercase tracking-wider text-[hsl(var(--primary))]">{dict.editsColor}</h3>
           {(
             [
               { key: 'exposure', label: dict.exposureLabel, min: -1.5, max: 1.5, step: 0.05 },
@@ -761,7 +765,7 @@ export const EditorPanel: React.FC<Props> = ({
             ] as const
           ).map((s) => (
             <label key={s.key} className="block space-y-1 text-xs">
-              <div className="flex justify-between tabular-nums text-slate-500">
+              <div className="flex justify-between tabular-nums text-[hsl(var(--muted-foreground))]">
                 <span>{s.label}</span>
                 <span dir="ltr" className="font-mono">{fmtNum(project.edits.color[s.key], 2)}</span>
               </div>
@@ -772,13 +776,13 @@ export const EditorPanel: React.FC<Props> = ({
                 step={s.step}
                 value={project.edits.color[s.key]}
                 onChange={(e) => patchColor(s.key, Number(e.target.value))}
-                className="w-full accent-sky-600"
+                className="w-full accent-[hsl(var(--primary))]"
               />
             </label>
           ))}
 
           <label className="block space-y-1 text-xs pt-1">
-            <div className="flex justify-between tabular-nums text-slate-500">
+            <div className="flex justify-between tabular-nums text-[hsl(var(--muted-foreground))]">
               <span>{dict.straighten}</span>
               <span dir="ltr" className="font-mono">{fmtNum(project.edits.angle, 1)}°</span>
             </div>
@@ -789,33 +793,35 @@ export const EditorPanel: React.FC<Props> = ({
               step={0.2}
               value={project.edits.angle}
               onChange={(e) => onUpdateEdits({ ...project.edits, angle: Number(e.target.value) }, true)}
-              className="w-full accent-sky-600"
+              className="w-full accent-[hsl(var(--primary))]"
             />
           </label>
         </div>
 
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-          <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">{dict.measurementsSection}</h3>
+        <div className="pt-4 border-t border-[hsl(var(--border))] space-y-3">
+          <h3 className="text-xs font-display font-bold uppercase tracking-wider text-[hsl(var(--primary))]">{dict.measurementsSection}</h3>
 
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              step="any"
-              value={calLengthInput}
-              onChange={(e) => setCalLengthInput(e.target.value)}
-              aria-label={dict.referenceLength}
-              className="w-20 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2 py-1 text-xs font-mono tabular-nums"
-            />
-            <select
-              aria-label={dict.unitLabel}
-              value={calUnit}
-              onChange={(e) => setCalUnit(e.target.value as 'mm' | 'cm' | 'm')}
-              className="rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2 py-1 text-xs"
-            >
-              <option value="mm">mm</option>
-              <option value="cm">cm</option>
-              <option value="m">m</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                type="number"
+                step="any"
+                value={calLengthInput}
+                onChange={(e) => setCalLengthInput(e.target.value)}
+                aria-label={dict.referenceLength}
+                className="w-20 rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-2.5 py-1.5 text-xs font-mono tabular-nums focus:outline-none focus:border-[hsl(var(--primary))]"
+              />
+              <select
+                aria-label={dict.unitLabel}
+                value={calUnit}
+                onChange={(e) => setCalUnit(e.target.value as 'mm' | 'cm' | 'm')}
+                className="rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))]"
+              >
+                <option value="mm">mm</option>
+                <option value="cm">cm</option>
+                <option value="m">m</option>
+              </select>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -823,21 +829,23 @@ export const EditorPanel: React.FC<Props> = ({
                 setCropDraft(null);
                 setTool(tool === 'calibrate' ? 'none' : 'calibrate');
               }}
-              className={`flex-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                tool === 'calibrate' ? 'border-sky-500 bg-sky-500/15 text-sky-600 dark:text-sky-300' : 'border-slate-300 dark:border-slate-700'
+              className={`flex-1 min-w-[140px] whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                tool === 'calibrate'
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.15)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))] hover:bg-[hsla(var(--muted),0.6)]'
               }`}
             >
               {dict.setCalibrationTool}
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={measureLabel}
               onChange={(e) => setMeasureLabel(e.target.value)}
               placeholder={dict.measurePlaceholder}
-              className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1 text-xs"
+              className="flex-1 min-w-[130px] rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))]"
             />
             <button
               type="button"
@@ -846,11 +854,13 @@ export const EditorPanel: React.FC<Props> = ({
                 setCropDraft(null);
                 setTool(tool === 'measure' ? 'none' : 'measure');
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                tool === 'measure' ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'border-slate-300 dark:border-slate-700'
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                tool === 'measure'
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  : 'border-[hsl(var(--border))] hover:bg-[hsla(var(--muted),0.6)]'
               }`}
             >
-              <Ruler className="w-3.5 h-3.5" />
+              <Ruler className="w-3.5 h-3.5 shrink-0" />
               <span>{dict.addMeasureTool}</span>
             </button>
           </div>
@@ -862,11 +872,11 @@ export const EditorPanel: React.FC<Props> = ({
                 return (
                   <li
                     key={m.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-slate-800 px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <div className="font-medium truncate">{m.label}</div>
-                      <div dir="ltr" className="font-mono tabular-nums text-slate-500">
+                      <div className="font-semibold truncate">{m.label}</div>
+                      <div dir="ltr" className="font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
                         {res.calibrated && res.value !== undefined
                           ? `${res.value.toFixed(1)} ± ${res.sigma?.toFixed(1) ?? '0.0'} ${res.unit}`
                           : `${Math.round(res.canvasPx)} px`}
@@ -876,7 +886,7 @@ export const EditorPanel: React.FC<Props> = ({
                       type="button"
                       aria-label={`${dict.deleteLabel} ${m.label}`}
                       onClick={() => onUpdateMeasurements(project.measurements.filter((x) => x.id !== m.id))}
-                      className="p-1 text-slate-400 hover:text-red-500"
+                      className="p-1.5 rounded-full text-[hsl(var(--muted-foreground))] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -886,7 +896,7 @@ export const EditorPanel: React.FC<Props> = ({
             </ul>
           )}
 
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          <p className="text-[11px] text-[hsl(var(--muted-foreground))] leading-relaxed">
             {dict.measureDisclaimer}
           </p>
         </div>

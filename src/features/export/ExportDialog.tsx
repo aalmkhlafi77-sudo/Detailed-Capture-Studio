@@ -145,29 +145,29 @@ export const ExportDialog: React.FC<Props> = ({
     (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [lastFile] }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-2 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2 sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-dialog-title"
-        className="w-full max-w-xl max-h-[92dvh] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-xl max-h-[92dvh] rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))] shadow-elevated overflow-hidden flex flex-col"
       >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <h2 id="export-dialog-title" className="text-base font-semibold truncate">
+        <div className="px-5 sm:px-6 py-4 border-b border-[hsl(var(--border))] flex items-center justify-between gap-3 shrink-0">
+          <h2 id="export-dialog-title" className="text-base sm:text-lg font-display font-bold truncate gradient-text">
             {dict.exportAction} — {project.name}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label={dict.cancel}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            className="icon-btn w-8 h-8 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {(
               [
                 { id: 'flat', label: dict.exportFlat, needsFusion: true },
@@ -181,10 +181,10 @@ export const ExportDialog: React.FC<Props> = ({
                 type="button"
                 disabled={opt.needsFusion && !manifest}
                 onClick={() => setKind(opt.id)}
-                className={`text-start rounded-lg border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-40 ${
+                className={`text-start rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all disabled:opacity-40 ${
                   kind === opt.id
-                    ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.12)] text-[hsl(var(--primary))] shadow-xs'
+                    : 'border-[hsl(var(--border))] bg-[hsla(var(--muted),0.4)] hover:bg-[hsla(var(--muted),0.75)]'
                 }`}
               >
                 {opt.label}
@@ -193,14 +193,14 @@ export const ExportDialog: React.FC<Props> = ({
           </div>
 
           {kind === 'flat' && manifest && (
-            <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 text-xs">
+            <div className="space-y-3 rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] p-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-500 mb-1">{dict.exportFormatLabel}</label>
+                  <label className="block font-medium text-[hsl(var(--muted-foreground))] mb-1.5">{dict.exportFormatLabel}</label>
                   <select
                     value={format}
                     onChange={(e) => setFormat(e.target.value as typeof format)}
-                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3 py-1.5 focus:outline-none focus:border-[hsl(var(--primary))]"
                   >
                     <option value="png">{dict.formatPngLossless}</option>
                     <option value="jpeg">JPEG</option>
@@ -210,12 +210,12 @@ export const ExportDialog: React.FC<Props> = ({
                 </div>
 
                 <div>
-                  <label className="block text-slate-500 mb-1">{dict.exportScale}</label>
+                  <label className="block font-medium text-[hsl(var(--muted-foreground))] mb-1.5">{dict.exportScale}</label>
                   <select
                     dir="ltr"
                     value={scaleFactor}
                     onChange={(e) => setScaleFactor(Number(e.target.value))}
-                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5 font-mono tabular-nums"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3 py-1.5 font-mono tabular-nums focus:outline-none focus:border-[hsl(var(--primary))]"
                   >
                     <option value={1}>100% ({fmtDims(editT?.w ?? manifest.width, editT?.h ?? manifest.height)})</option>
                     <option value={0.5}>50%</option>
@@ -225,8 +225,8 @@ export const ExportDialog: React.FC<Props> = ({
               </div>
 
               {(format === 'jpeg' || format === 'webp') && (
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-slate-500 font-mono tabular-nums">
+                <label className="block space-y-1.5">
+                  <div className="flex justify-between text-[hsl(var(--muted-foreground))] font-mono tabular-nums">
                     <span>{dict.exportQuality}</span>
                     <span>{Math.round(quality * 100)}%</span>
                   </div>
@@ -237,12 +237,12 @@ export const ExportDialog: React.FC<Props> = ({
                     step={0.02}
                     value={quality}
                     onChange={(e) => setQuality(Number(e.target.value))}
-                    className="w-full accent-sky-600"
+                    className="w-full accent-[hsl(var(--primary))]"
                   />
                 </label>
               )}
 
-              <div className="font-mono tabular-nums text-slate-500">
+              <div className="font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
                 {dict.outputSizeLabel}:{' '}
                 <bdi dir="ltr">
                   {fmtDims(outW, outH)} ({fmtNum((outW * outH) / 1e6, 1)} MP)
@@ -254,34 +254,34 @@ export const ExportDialog: React.FC<Props> = ({
                   type="checkbox"
                   checked={includeMeasurements}
                   onChange={(e) => setIncludeMeasurements(e.target.checked)}
-                  className="accent-sky-600"
+                  className="accent-[hsl(var(--primary))]"
                 />
                 <span>{dict.includeMeasuresToggle}</span>
               </label>
-              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] leading-snug text-[hsl(var(--muted-foreground))]">
                 {dict.exifFlatAlwaysStripped}
               </p>
             </div>
           )}
 
           {kind === 'gallery' && manifest && (
-            <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 text-xs">
+            <div className="space-y-3 rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] p-4 text-xs">
               <div>
-                <label className="block text-slate-500 mb-1">{dict.galleryTitle}</label>
+                <label className="block font-medium text-[hsl(var(--muted-foreground))] mb-1.5">{dict.galleryTitle}</label>
                 <input
                   type="text"
                   value={galleryTitle}
                   onChange={(e) => setGalleryTitle(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5"
+                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3 py-1.5 focus:outline-none focus:border-[hsl(var(--primary))]"
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">{dict.gallerySubtitle}</label>
+                <label className="block font-medium text-[hsl(var(--muted-foreground))] mb-1.5">{dict.gallerySubtitle}</label>
                 <input
                   type="text"
                   value={gallerySubtitle}
                   onChange={(e) => setGallerySubtitle(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2.5 py-1.5"
+                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3 py-1.5 focus:outline-none focus:border-[hsl(var(--primary))]"
                 />
               </div>
               <label className="flex items-center gap-2 cursor-pointer">
@@ -289,7 +289,7 @@ export const ExportDialog: React.FC<Props> = ({
                   type="checkbox"
                   checked={includeMeasurements}
                   onChange={(e) => setIncludeMeasurements(e.target.checked)}
-                  className="accent-sky-600"
+                  className="accent-[hsl(var(--primary))]"
                 />
                 <span>{dict.includeMeasuresToggle}</span>
               </label>
@@ -298,7 +298,7 @@ export const ExportDialog: React.FC<Props> = ({
                   type="checkbox"
                   checked={includeRawSources}
                   onChange={(e) => setIncludeRawSources(e.target.checked)}
-                  className="accent-sky-600"
+                  className="accent-[hsl(var(--primary))]"
                 />
                 <span>{dict.includeRawSourcesToggle}</span>
               </label>
@@ -308,7 +308,7 @@ export const ExportDialog: React.FC<Props> = ({
                     type="checkbox"
                     checked={stripExif}
                     onChange={(e) => setStripExif(e.target.checked)}
-                    className="accent-sky-600"
+                    className="accent-[hsl(var(--primary))]"
                   />
                   <span>{dict.stripExifToggle}</span>
                 </label>
@@ -317,18 +317,18 @@ export const ExportDialog: React.FC<Props> = ({
           )}
 
           {busy && progressText && (
-            <div className="text-xs font-mono tabular-nums text-sky-600 dark:text-sky-400">
+            <div className="text-xs font-mono tabular-nums text-[hsl(var(--primary))]">
               {progressText}
             </div>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center justify-end gap-2.5 px-5 sm:px-6 py-3.5 border-t border-[hsl(var(--border))] shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           {canShare && lastFile && (
             <button
               type="button"
               onClick={() => void navigator.share({ files: [lastFile], title: project.name })}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-medium"
+              className="btn-secondary px-4 py-2 text-xs"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>{dict.shareFile}</span>
@@ -337,7 +337,7 @@ export const ExportDialog: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium"
+            className="btn-secondary px-4 py-2 text-xs"
           >
             {dict.cancel}
           </button>
@@ -345,7 +345,7 @@ export const ExportDialog: React.FC<Props> = ({
             type="button"
             disabled={busy}
             onClick={() => void handleGenerate()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold"
+            className="btn-primary px-5 py-2 text-xs"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{dict.generateExport}</span>

@@ -15,21 +15,23 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#090d16] p-6">
-          <div className="max-w-md w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-6 space-y-4">
-            <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              Studio Interface Recovered
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {this.state.message}
-            </p>
-            <button
-              type="button"
-              onClick={() => this.setState({ hasError: false, message: '' })}
-              className="px-4 py-2 rounded-lg bg-sky-600 text-white text-sm font-medium hover:bg-sky-500 transition-colors"
-            >
-              Reload Studio View
-            </button>
+        <div className="min-h-screen flex items-center justify-center bg-[hsl(var(--background))] p-6">
+          <div className="max-w-md w-full gradient-border shadow-elevated">
+            <div className="rounded-[calc(1.5rem-2px)] bg-[hsl(var(--card))] p-6 space-y-4">
+              <h1 className="font-display text-lg font-semibold text-[hsl(var(--card-foreground))]">
+                Studio Interface Recovered
+              </h1>
+              <p className="text-sm text-[hsl(var(--muted-foreground))]">
+                {this.state.message}
+              </p>
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="btn-primary px-5 py-2.5 text-sm"
+              >
+                Reload Studio View
+              </button>
+            </div>
           </div>
         </div>
       );

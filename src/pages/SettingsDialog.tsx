@@ -34,29 +34,32 @@ export const SettingsDialog: React.FC<Props> = ({
     void onUpdate({ ...settings, ...partial });
   };
 
+  const selectCls =
+    'w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3.5 py-2.5 text-sm focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsla(var(--primary),0.2)] transition-all';
+
   return (
-    <main className="flex-1 overflow-y-auto px-4 lg:px-8 py-6 max-w-4xl w-full mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+    <main className="flex-1 overflow-y-auto px-4 lg:px-8 py-7 max-w-4xl w-full mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[hsla(var(--border),0.6)]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {dict.settingsNav}
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[hsl(var(--foreground))]">
+            <span className="gradient-text">{dict.settingsNav}</span>
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-[hsl(var(--muted-foreground))] mt-1">
             {dict.appTagline}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex flex-wrap rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex flex-wrap rounded-full bg-[hsla(var(--muted),0.65)] border border-[hsl(var(--border))] p-1">
             {(['general', 'engine', 'licenses'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTab(t)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                   tab === t
-                    ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
+                    : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                 }`}
               >
                 {t === 'general' ? dict.settingsNav : t === 'engine' ? dict.engineInfo : dict.licensesTab}
@@ -66,7 +69,7 @@ export const SettingsDialog: React.FC<Props> = ({
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="btn-secondary px-4 py-1.5 text-xs"
           >
             {dict.backToProjects}
           </button>
@@ -74,17 +77,17 @@ export const SettingsDialog: React.FC<Props> = ({
       </div>
 
       {tab === 'general' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] divide-y divide-slate-200 dark:divide-slate-800">
-          <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <section className="rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-card divide-y divide-[hsla(var(--border),0.7)]">
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="st-lang" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-lang" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.languageLabel}
               </label>
               <select
                 id="st-lang"
                 value={settings.language}
                 onChange={(e) => patch({ language: e.target.value as 'en' | 'ar' })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm"
+                className={selectCls}
               >
                 <option value="en">English (LTR)</option>
                 <option value="ar">العربية (RTL)</option>
@@ -92,14 +95,14 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="st-theme" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-theme" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.themeLabel}
               </label>
               <select
                 id="st-theme"
                 value={settings.theme}
                 onChange={(e) => patch({ theme: e.target.value as 'dark' | 'light' })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm"
+                className={selectCls}
               >
                 <option value="dark">{dict.themeDark}</option>
                 <option value="light">{dict.themeLight}</option>
@@ -107,14 +110,14 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="st-preset" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-preset" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.perfPreset}
               </label>
               <select
                 id="st-preset"
                 value={settings.defaultPreset}
                 onChange={(e) => patch({ defaultPreset: e.target.value as PerformancePreset })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm"
+                className={selectCls}
               >
                 <option value="low_memory">{dict.presetLow}</option>
                 <option value="balanced">{dict.presetBalanced}</option>
@@ -123,14 +126,14 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="st-tile" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-tile" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.tileSizeLabel}
               </label>
               <select
                 id="st-tile"
                 value={settings.defaultTileSize}
                 onChange={(e) => patch({ defaultTileSize: Number(e.target.value) as 256 | 512 | 1024 })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm font-mono tabular-nums"
+                className={`${selectCls} font-mono tabular-nums`}
               >
                 <option value={256}>256 px</option>
                 <option value={512}>512 px</option>
@@ -139,14 +142,14 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="st-fmt" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-fmt" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.defaultFormatSub}
               </label>
               <select
                 id="st-fmt"
                 value={settings.defaultExportFormat}
                 onChange={(e) => patch({ defaultExportFormat: e.target.value as AppSettings['defaultExportFormat'] })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm"
+                className={selectCls}
               >
                 <option value="png">PNG</option>
                 <option value="jpeg">JPEG</option>
@@ -156,14 +159,14 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="st-unit" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="st-unit" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5">
                 {dict.unitLabel}
               </label>
               <select
                 id="st-unit"
                 value={settings.defaultUnit}
                 onChange={(e) => patch({ defaultUnit: e.target.value as MeasureUnit })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-sm"
+                className={selectCls}
               >
                 <option value="px">px</option>
                 <option value="mm">mm</option>
@@ -173,30 +176,30 @@ export const SettingsDialog: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="p-5 space-y-3">
+          <div className="p-6 space-y-3.5">
             <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <span className="text-sm font-medium">{dict.autosaveLabel}</span>
+              <span className="text-sm font-medium text-[hsl(var(--card-foreground))]">{dict.autosaveLabel}</span>
               <input
                 type="checkbox"
                 checked={settings.autosave}
                 onChange={(e) => patch({ autosave: e.target.checked })}
-                className="h-4 w-4 accent-sky-600"
+                className="h-4 w-4 accent-[hsl(var(--primary))]"
               />
             </label>
             <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <span className="text-sm font-medium">{dict.stripExifToggle}</span>
+              <span className="text-sm font-medium text-[hsl(var(--card-foreground))]">{dict.stripExifToggle}</span>
               <input
                 type="checkbox"
                 checked={settings.stripExifOnExport}
                 onChange={(e) => patch({ stripExifOnExport: e.target.checked })}
-                className="h-4 w-4 accent-sky-600"
+                className="h-4 w-4 accent-[hsl(var(--primary))]"
               />
             </label>
           </div>
 
-          <div className="p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="p-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-sm">
-              <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />
+              <HardDrive className="w-4 h-4 text-[hsl(var(--primary))] shrink-0" />
               <span className="tabular-nums">
                 {storageSummary ? (
                   <>
@@ -213,7 +216,7 @@ export const SettingsDialog: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onOpenDiagnostic}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-400 hover:bg-sky-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[hsla(var(--primary),0.55)] bg-[hsla(var(--primary),0.12)] px-3.5 py-1.5 text-xs font-semibold text-[hsl(var(--primary))] hover:bg-[hsla(var(--primary),0.2)] cursor-pointer"
                 >
                   <span>{settings.language === 'ar' ? 'فحص التخزين (للمطور)' : 'Storage Diagnostic (Dev)'}</span>
                 </button>
@@ -225,7 +228,7 @@ export const SettingsDialog: React.FC<Props> = ({
                   await onRefreshStorage();
                   onToast('info', `${dict.cleanedFilesPrefix} ${removed} ${dict.cleanedFilesSuffix}`);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="btn-secondary px-3.5 py-1.5 text-xs"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{dict.clearCacheBtn}</span>
@@ -236,7 +239,7 @@ export const SettingsDialog: React.FC<Props> = ({
                   void onUpdate({ ...DEFAULT_APP_SETTINGS });
                   onToast('info', dict.defaultsRestoredMsg);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="btn-secondary px-3.5 py-1.5 text-xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>{dict.resetSettingsBtn}</span>
@@ -247,37 +250,37 @@ export const SettingsDialog: React.FC<Props> = ({
       )}
 
       {tab === 'engine' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-5 space-y-3 text-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">{dict.cvRuntimeLabel}</div>
-              <div className="font-semibold" dir="ltr">OpenCV.js WASM (@techstark/opencv-js 5.0) + Web Worker</div>
+        <section className="rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-card p-6 space-y-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+            <div className="rounded-2xl bg-[hsla(var(--muted),0.5)] border border-[hsl(var(--border))] p-4 space-y-1">
+              <div className="text-[hsl(var(--muted-foreground))]">{dict.cvRuntimeLabel}</div>
+              <div className="font-semibold text-[hsl(var(--card-foreground))]" dir="ltr">OpenCV.js WASM (@techstark/opencv-js 5.0) + Web Worker</div>
             </div>
-            <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">{dict.featurePipelineLabel}</div>
-              <div className="font-semibold" dir="ltr">Multi-level Tiled ORB + USAC_MAGSAC + Guided DLT + ZNCC Dense Gate</div>
+            <div className="rounded-2xl bg-[hsla(var(--muted),0.5)] border border-[hsl(var(--border))] p-4 space-y-1">
+              <div className="text-[hsl(var(--muted-foreground))]">{dict.featurePipelineLabel}</div>
+              <div className="font-semibold text-[hsl(var(--card-foreground))]" dir="ltr">Multi-level Tiled ORB + USAC_MAGSAC + Guided DLT + ZNCC Dense Gate</div>
             </div>
-            <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">{dict.storageEngineLabel}</div>
-              <div className="font-semibold">
+            <div className="rounded-2xl bg-[hsla(var(--muted),0.5)] border border-[hsl(var(--border))] p-4 space-y-1">
+              <div className="text-[hsl(var(--muted-foreground))]">{dict.storageEngineLabel}</div>
+              <div className="font-semibold text-[hsl(var(--card-foreground))]">
                 <bdi dir="ltr">{storageSummary?.backend ?? (settings.language === 'ar' ? 'جارٍ الكشف' : 'Detecting')}</bdi> + IndexedDB
               </div>
             </div>
-            <div className="rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-              <div className="text-slate-500">{dict.nativeTargetLabel}</div>
-              <div className="font-semibold font-mono" dir="ltr">native/wasm_bridge.cpp · native/CMakeLists.txt</div>
+            <div className="rounded-2xl bg-[hsla(var(--muted),0.5)] border border-[hsl(var(--border))] p-4 space-y-1">
+              <div className="text-[hsl(var(--muted-foreground))]">{dict.nativeTargetLabel}</div>
+              <div className="font-semibold font-mono text-[hsl(var(--card-foreground))]" dir="ltr">native/wasm_bridge.cpp · native/CMakeLists.txt</div>
             </div>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
             {dict.engineHonestyNote}
           </p>
         </section>
       )}
 
       {tab === 'licenses' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] p-5 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
-          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{dict.attributionsHeading}</div>
-          <ul className="space-y-1.5 list-disc ps-5">
+        <section className="rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-card p-6 space-y-3 text-xs text-[hsl(var(--muted-foreground))]">
+          <div className="font-display font-semibold text-base text-[hsl(var(--card-foreground))]">{dict.attributionsHeading}</div>
+          <ul className="space-y-1.5 list-disc ps-5 leading-relaxed">
             <li>
               {settings.language === 'ar'
                 ? 'خوارزميات نواة التصوير فائق التفاصيل — محفوظة بإسنادها في ملف THIRD-PARTY-LICENSES.md'

@@ -332,31 +332,31 @@ export const CameraCaptureModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2 sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="cam-modal-title"
-        className="w-full max-w-3xl max-h-[94dvh] rounded-xl border border-slate-700 bg-[#0b1120] text-slate-100 shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-3xl max-h-[94dvh] rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))] shadow-elevated overflow-hidden flex flex-col"
       >
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
-          <h2 id="cam-modal-title" className="text-sm sm:text-base font-semibold truncate">
+        <div className="px-5 sm:px-6 py-3.5 border-b border-[hsl(var(--border))] flex items-center justify-between gap-4 shrink-0">
+          <h2 id="cam-modal-title" className="text-sm sm:text-base font-display font-bold truncate gradient-text">
             {singleShot ? dict.cameraOverviewTitle : dict.cameraTitle}
           </h2>
           <button
             type="button"
             onClick={handleCloseModal}
             aria-label={dict.cancel}
-            className="p-1.5 rounded-lg hover:bg-slate-800 shrink-0"
+            className="icon-btn w-8 h-8 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 sm:p-4 space-y-3 sm:space-y-4 overflow-y-auto flex-1 min-h-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="p-4 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto flex-1 min-h-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           {singleShot && reviewShot ? (
-            <div className="space-y-3">
-              <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-black border border-slate-800 flex items-center justify-center">
+            <div className="space-y-3.5">
+              <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#0a0710] border border-[hsl(var(--border))] flex items-center justify-center">
                 <img
                   src={reviewShot.url}
                   alt={reviewShot.file.name}
@@ -364,12 +364,12 @@ export const CameraCaptureModal: React.FC<Props> = ({
                 />
                 <div
                   dir="ltr"
-                  className="pointer-events-none absolute bottom-2 start-2 rounded bg-black/75 px-2 py-0.5 text-[11px] font-mono tabular-nums text-slate-200"
+                  className="pointer-events-none absolute bottom-2.5 start-2.5 rounded-full bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-mono tabular-nums text-white"
                 >
                   {fmtDims(reviewShot.width, reviewShot.height)}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -377,7 +377,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                     setReviewShot(null);
                     setCaptureError(null);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-800"
+                  className="btn-secondary px-4 py-2 text-xs"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{dict.retakePhoto}</span>
@@ -389,7 +389,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                     stopStream();
                     onCaptured([file]);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] px-4 py-2 text-xs font-semibold text-white"
+                  className="btn-primary px-5 py-2 text-xs"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{dict.usePhoto}</span>
@@ -398,15 +398,15 @@ export const CameraCaptureModal: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-black border border-slate-800 flex items-center justify-center">
+              <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#0a0710] border border-[hsl(var(--border))] flex items-center justify-center">
                 {cameraError ? (
                   <div className="text-center p-5 space-y-3 max-w-md">
-                    <VideoOff className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-xs sm:text-sm text-slate-300">{cameraError}</p>
+                    <VideoOff className="w-8 h-8 text-white/50 mx-auto" />
+                    <p className="text-xs sm:text-sm text-white/85">{cameraError}</p>
                     <button
                       type="button"
                       onClick={() => setRestartTick((n) => n + 1)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-800"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-white px-4 py-1.5 text-xs font-semibold transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{dict.retakePhoto}</span>
@@ -431,26 +431,26 @@ export const CameraCaptureModal: React.FC<Props> = ({
                       ))}
                     </div>
                     {streamStatus === 'initializing' && (
-                      <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-2 text-xs text-slate-200 p-4">
+                      <div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-2 text-xs text-white p-4">
                         {playbackBlocked ? (
                           <button
                             type="button"
                             onClick={() => void handleManualPlay()}
-                            className="inline-flex items-center gap-2 rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-2 text-xs font-semibold text-white"
+                            className="btn-primary px-5 py-2 text-xs"
                           >
                             <Play className="w-4 h-4" />
                             <span>{dict.cameraTapToStart}</span>
                           </button>
                         ) : (
                           <>
-                            <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
+                            <Loader2 className="w-6 h-6 animate-spin text-[hsl(var(--primary))]" />
                             <span>{dict.cameraInitializing}</span>
                           </>
                         )}
                       </div>
                     )}
                     {targetGap && (
-                      <div className="pointer-events-none absolute top-3 start-3 rounded-md bg-black/75 border border-sky-500/40 px-2.5 py-1 text-xs text-sky-200 font-mono tabular-nums">
+                      <div className="pointer-events-none absolute top-3 start-3 rounded-full bg-black/75 border border-[hsla(var(--primary),0.6)] px-3 py-1 text-xs text-white font-mono tabular-nums">
                         {dict.targetRegion}:{' '}
                         <bdi dir="ltr">
                           ({Math.round((targetGap.cx / overviewWidth) * 100)}%, {Math.round((targetGap.cy / overviewHeight) * 100)}%)
@@ -462,13 +462,13 @@ export const CameraCaptureModal: React.FC<Props> = ({
               </div>
 
               {captureError && (
-                <div role="alert" className="rounded-lg border border-red-800/70 bg-red-950/40 px-3 py-2 text-xs text-red-200">
+                <div role="alert" className="rounded-2xl border border-rose-400/50 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-300">
                   {captureError}
                 </div>
               )}
 
               {resolutionNote && !cameraError && (
-                <div className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-1.5 text-[11px] text-amber-200">
+                <div className="rounded-2xl border border-amber-400/50 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
                   {resolutionNote}
                 </div>
               )}
@@ -480,7 +480,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                       aria-label={dict.switchCamera}
                       value={selectedDeviceId}
                       onChange={(e) => setSelectedDeviceId(e.target.value)}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs max-w-[180px]"
+                      className="rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3 py-1.5 text-xs max-w-[180px] focus:outline-none focus:border-[hsl(var(--primary))]"
                     >
                       {devices.map((d, idx) => (
                         <option key={d.deviceId} value={d.deviceId}>
@@ -495,7 +495,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                     value={resPreset}
                     onChange={(e) => setResPreset(e.target.value as ResPreset)}
                     dir="ltr"
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                    className="rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3 py-1.5 text-xs font-mono tabular-nums focus:outline-none focus:border-[hsl(var(--primary))]"
                   >
                     <option value="1280x720">1280 × 720</option>
                     <option value="1920x1080">1920 × 1080</option>
@@ -503,7 +503,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                   </select>
 
                   {zoomCap && (
-                    <label className="flex items-center gap-2 text-xs text-slate-300 px-1.5">
+                    <label className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] px-1.5">
                       <span>
                         {dict.cameraZoomLabel} <bdi dir="ltr">{zoomCap.value.toFixed(1)}x</bdi>
                       </span>
@@ -518,7 +518,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                           setZoomCap({ ...zoomCap, value: val });
                           void applyTrackConstraint({ zoom: val });
                         }}
-                        className="w-20 sm:w-24 accent-sky-500"
+                        className="w-20 sm:w-24 accent-[hsl(var(--primary))]"
                       />
                     </label>
                   )}
@@ -531,8 +531,10 @@ export const CameraCaptureModal: React.FC<Props> = ({
                         setFocusLocked(next);
                         void applyTrackConstraint({ focusMode: next ? 'manual' : 'continuous' });
                       }}
-                      className={`rounded-lg border px-2.5 py-1.5 text-xs ${
-                        focusLocked ? 'border-sky-500 bg-sky-500/20 text-sky-200' : 'border-slate-700 text-slate-300'
+                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        focusLocked
+                          ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.15)] text-[hsl(var(--primary))]'
+                          : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                       }`}
                     >
                       {focusLocked ? dict.afLocked : dict.afContinuous}
@@ -544,22 +546,22 @@ export const CameraCaptureModal: React.FC<Props> = ({
                   type="button"
                   disabled={streamStatus !== 'ready' || capturing || !!cameraError}
                   onClick={() => void handleCapture()}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-40 px-4 py-2 text-sm font-semibold text-white shrink-0"
+                  className="btn-primary px-5 py-2 text-sm shrink-0"
                 >
                   {capturing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
                   <span>{dict.captureFrame}</span>
                 </button>
               </div>
 
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[hsl(var(--muted-foreground))]">
                 {singleShot ? dict.cameraOverviewHint : dict.cameraCloseupHint}
               </p>
 
               {!singleShot && shots.length > 0 && (
-                <div className="pt-3 border-t border-slate-800 space-y-3">
+                <div className="pt-3.5 border-t border-[hsl(var(--border))] space-y-3">
                   <div className="flex items-center gap-3 overflow-x-auto pb-1">
                     {shots.map((s) => (
-                      <div key={s.id} className="relative shrink-0 w-24 h-16 rounded border border-slate-700 overflow-hidden bg-slate-900">
+                      <div key={s.id} className="relative shrink-0 w-24 h-16 rounded-xl border border-[hsl(var(--border))] overflow-hidden bg-[#0a0710]">
                         <img src={s.url} alt={s.file.name} className="w-full h-full object-cover" />
                         <button
                           type="button"
@@ -568,18 +570,18 @@ export const CameraCaptureModal: React.FC<Props> = ({
                             revokeTrackedUrl(s.url);
                             setShots((prev) => prev.filter((x) => x.id !== s.id));
                           }}
-                          className="absolute top-1 end-1 p-0.5 rounded bg-black/75 text-red-300 hover:text-red-200"
+                          className="absolute top-1 end-1 p-1 rounded-full bg-black/75 text-rose-300 hover:text-rose-200"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
                     ))}
                   </div>
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex items-center justify-end gap-2.5">
                     <button
                       type="button"
                       onClick={clearMultiShots}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium"
+                      className="btn-secondary px-3.5 py-1.5 text-xs"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>{dict.clearPoints}</span>
@@ -592,7 +594,7 @@ export const CameraCaptureModal: React.FC<Props> = ({
                         clearMultiShots();
                         onCaptured(files);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] px-4 py-1.5 text-xs font-semibold text-white"
+                      className="btn-primary px-4 py-1.5 text-xs"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>

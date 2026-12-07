@@ -72,37 +72,37 @@ const FrameThumbRow: React.FC<{
   const status = frame.reg?.status ?? 'pending';
   const statusColor =
     frame.role === 'overview'
-      ? 'text-sky-600 dark:text-sky-400'
+      ? 'text-[hsl(var(--primary))]'
       : status === 'verified'
         ? 'text-emerald-600 dark:text-emerald-400'
         : status === 'manual'
-          ? 'text-sky-600 dark:text-sky-400'
+          ? 'text-[hsl(var(--secondary))]'
           : status === 'uncertain'
             ? 'text-amber-600 dark:text-amber-400'
             : status === 'rejected'
               ? 'text-red-600 dark:text-red-400'
-              : 'text-slate-500';
+              : 'text-[hsl(var(--muted-foreground))]';
 
   return (
     <button
       type="button"
       onClick={onSelect}
-      className={`w-full text-start flex items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
+      className={`w-full text-start flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 transition-colors cursor-pointer ${
         selected
-          ? 'border-sky-500 bg-sky-500/10'
-          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+          ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.12)]'
+          : 'border-[hsl(var(--border))] hover:bg-[hsla(var(--muted),0.55)]'
       }`}
     >
-      <div className="w-11 h-9 rounded bg-slate-200 dark:bg-slate-900 overflow-hidden shrink-0 border border-slate-300/60 dark:border-slate-700/60">
+      <div className="w-11 h-9 rounded-xl bg-[hsl(var(--muted))] overflow-hidden shrink-0 border border-[hsla(var(--border),0.6)]">
         {thumbUrl && (
           <img src={thumbUrl} alt={frame.name} className="w-full h-full object-cover" />
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+        <div className="text-xs font-medium text-[hsl(var(--card-foreground))] truncate">
           {frame.name}
         </div>
-        <div className="text-[11px] font-mono tabular-nums text-slate-500 truncate">
+        <div className="text-[11px] font-mono tabular-nums text-[hsl(var(--muted-foreground))] truncate">
           {frame.role === 'overview' ? (
             <span className={statusColor}><bdi dir="ltr">{fmtDims(frame.meta.width, frame.meta.height)}</bdi></span>
           ) : (
@@ -702,7 +702,7 @@ export const WorkspacePage: React.FC<Props> = ({
 
   const framesSidebarContent = (
     <div className="flex flex-col h-full">
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+      <div className="p-3 border-b border-[hsl(var(--border))] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -710,19 +710,19 @@ export const WorkspacePage: React.FC<Props> = ({
               setLeftDrawerOpen(false);
               onBack();
             }}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
             <span>{dict.backToProjects}</span>
           </button>
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs font-semibold truncate max-w-[130px]">{project.name}</span>
+            <span className="font-display text-xs font-semibold truncate max-w-[130px]">{project.name}</span>
             {leftDrawerOpen && (
               <button
                 type="button"
                 onClick={() => setLeftDrawerOpen(false)}
                 aria-label={dict.closePanel}
-                className="p-1 rounded lg:hidden text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 rounded-full lg:hidden text-[hsl(var(--muted-foreground))] hover:bg-[hsla(var(--muted),0.6)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -731,8 +731,8 @@ export const WorkspacePage: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
-          <label className="inline-flex items-center justify-center gap-1 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">
-            <ImagePlus className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+          <label className="btn-secondary px-2 py-1.5 text-[11px] whitespace-nowrap">
+            <ImagePlus className="w-3.5 h-3.5 text-[hsl(var(--primary))] shrink-0" />
             <span>{dict.addCloseups}</span>
             <input
               type="file"
@@ -752,9 +752,9 @@ export const WorkspacePage: React.FC<Props> = ({
               setLeftDrawerOpen(false);
               setCameraOpen(true);
             }}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+            className="btn-secondary px-2 py-1.5 text-[11px] whitespace-nowrap"
           >
-            <Camera className="w-3.5 h-3.5 shrink-0" />
+            <Camera className="w-3.5 h-3.5 text-[hsl(var(--accent))] shrink-0" />
             <span>{dict.captureGuided}</span>
           </button>
         </div>
@@ -762,9 +762,9 @@ export const WorkspacePage: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => void handleLoadSampleSet()}
-          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+          className="w-full btn-secondary px-2.5 py-1.5 text-xs"
         >
-          <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+          <Sparkles className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
           <span>{dict.loadSampleSet}</span>
         </button>
       </div>
@@ -772,7 +772,7 @@ export const WorkspacePage: React.FC<Props> = ({
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {ovFrame && (
           <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold text-slate-500">{dict.overviewSection}</div>
+            <div className="text-[11px] font-semibold text-[hsl(var(--muted-foreground))]">{dict.overviewSection}</div>
             <FrameThumbRow
               frame={ovFrame}
               selected={selectedFrame?.id === ovFrame.id}
@@ -787,21 +787,21 @@ export const WorkspacePage: React.FC<Props> = ({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-slate-500">
+            <span className="text-[11px] font-semibold text-[hsl(var(--muted-foreground))]">
               {dict.closeupsSection} ({closeups.length})
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px]">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[hsla(var(--muted),0.7)] border border-[hsl(var(--border))] text-[11px]">
             {(['all', 'verified', 'issues'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setFrameFilter(f)}
-                className={`py-1 rounded-md font-medium transition-colors ${
+                className={`py-1 rounded-full font-medium transition-all cursor-pointer ${
                   frameFilter === f
-                    ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500'
+                    ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
+                    : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                 }`}
               >
                 {f === 'all' ? dict.filterAll : f === 'verified' ? dict.filterVerified : dict.filterIssues}
@@ -810,7 +810,7 @@ export const WorkspacePage: React.FC<Props> = ({
           </div>
 
           {filteredCloseups.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4 text-center">{dict.noCloseupsYet}</p>
+            <p className="text-xs text-[hsl(var(--muted-foreground))] py-4 text-center">{dict.noCloseupsYet}</p>
           ) : (
             <div className="space-y-1.5">
               {filteredCloseups.map((cf) => (
@@ -830,12 +830,12 @@ export const WorkspacePage: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="p-3 border-t border-[hsl(var(--border))] space-y-2">
         <button
           type="button"
           disabled={!!progress || closeups.length === 0}
           onClick={() => void handleRegister()}
-          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-white py-2 text-xs font-semibold transition-colors"
+          className="w-full btn-secondary py-2 text-xs"
         >
           {dict.registerAction}
         </button>
@@ -843,7 +843,7 @@ export const WorkspacePage: React.FC<Props> = ({
           type="button"
           disabled={!!progress || verifiedCount === 0}
           onClick={() => void handleFuse()}
-          className="w-full rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-40 text-white py-2 text-xs font-semibold transition-colors"
+          className="w-full btn-primary py-2 text-xs"
         >
           {project.result?.stale ? dict.recomputeAction : dict.fuseAction}
         </button>
@@ -854,13 +854,13 @@ export const WorkspacePage: React.FC<Props> = ({
   const inspectorContent = (
     <div className="flex flex-col h-full overflow-y-auto p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">{dict.inspectorTitle}</h2>
+        <h2 className="font-display text-xs font-semibold text-[hsl(var(--muted-foreground))]">{dict.inspectorTitle}</h2>
         {rightDrawerOpen && (
           <button
             type="button"
             onClick={() => setRightDrawerOpen(false)}
             aria-label={dict.closePanel}
-            className="p-1 rounded lg:hidden text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1 rounded-full lg:hidden text-[hsl(var(--muted-foreground))] hover:bg-[hsla(var(--muted),0.6)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -868,19 +868,19 @@ export const WorkspacePage: React.FC<Props> = ({
       </div>
 
       {!selectedFrame ? (
-        <p className="text-xs text-slate-500">{dict.selectFramePrompt}</p>
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">{dict.selectFramePrompt}</p>
       ) : (
         <div className="space-y-4 text-xs">
           <div className="space-y-1">
-            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 break-words">
+            <div className="font-display font-semibold text-sm text-[hsl(var(--card-foreground))] break-words">
               {selectedFrame.name}
             </div>
-            <div className="font-mono tabular-nums text-slate-500">
+            <div className="font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
               <bdi dir="ltr">{fmtDims(selectedFrame.meta.width, selectedFrame.meta.height)}</bdi> ·{' '}
               <bdi dir="ltr">{fmtBytes(selectedFrame.meta.fileSize)}</bdi>
             </div>
             {selectedFrame.meta.exif.model && (
-              <div className="text-slate-500 truncate">
+              <div className="text-[hsl(var(--muted-foreground))] truncate">
                 {selectedFrame.meta.exif.make} {selectedFrame.meta.exif.model}
                 {selectedFrame.meta.exif.focalLength ? ` · ${selectedFrame.meta.exif.focalLength}mm` : ''}
                 {selectedFrame.meta.exif.iso ? ` · ISO ${selectedFrame.meta.exif.iso}` : ''}
@@ -890,9 +890,9 @@ export const WorkspacePage: React.FC<Props> = ({
 
           {/* Quality Telemetry */}
           {selectedFrame.quality && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+            <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] p-3 space-y-2">
               <div className="flex justify-between font-mono tabular-nums">
-                <span className="text-slate-500">{dict.focusSharpness}</span>
+                <span className="text-[hsl(var(--muted-foreground))]">{dict.focusSharpness}</span>
                 <bdi dir="ltr">
                   {selectedFrame.quality.sharpSigma > 0
                     ? `${fmtNum(selectedFrame.quality.sharpSigma, 2)} px`
@@ -902,7 +902,7 @@ export const WorkspacePage: React.FC<Props> = ({
                 </bdi>
               </div>
               <div className="flex justify-between font-mono tabular-nums">
-                <span className="text-slate-500">{dict.exposureLuma}</span>
+                <span className="text-[hsl(var(--muted-foreground))]">{dict.exposureLuma}</span>
                 <span>
                   <bdi dir="ltr">{fmtPct(selectedFrame.quality.meanLuma, 0)}</bdi> ·{' '}
                   {lang === 'ar' ? 'وهج' : 'Glare'} <bdi dir="ltr">{fmtPct(selectedFrame.quality.glareFrac, 1)}</bdi>
@@ -913,40 +913,40 @@ export const WorkspacePage: React.FC<Props> = ({
 
           {/* Close-up Registration Details */}
           {selectedFrame.role === 'closeup' && selectedFrame.reg && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+            <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">{lang === 'ar' ? 'الحالة' : 'Status'}</span>
+                <span className="text-[hsl(var(--muted-foreground))]">{lang === 'ar' ? 'الحالة' : 'Status'}</span>
                 <span className="font-semibold">{translateStatus(selectedFrame.reg.status, lang)}</span>
               </div>
 
               {selectedFrame.reg.effGain !== undefined && (
                 <div className="flex justify-between font-mono tabular-nums">
-                  <span className="text-slate-500">{dict.detailGainLabel}</span>
+                  <span className="text-[hsl(var(--muted-foreground))]">{dict.detailGainLabel}</span>
                   <bdi dir="ltr">{fmtNum(selectedFrame.reg.effGain, 2)}x</bdi>
                 </div>
               )}
               {selectedFrame.reg.rmsPx !== undefined && selectedFrame.reg.rmsPx > 0 && (
                 <div className="flex justify-between font-mono tabular-nums">
-                  <span className="text-slate-500">{dict.reprojError}</span>
+                  <span className="text-[hsl(var(--muted-foreground))]">{dict.reprojError}</span>
                   <span>{fmtNum(selectedFrame.reg.rmsPx, 2)} px</span>
                 </div>
               )}
               {selectedFrame.reg.zncc !== undefined && selectedFrame.reg.zncc >= -1 && (
                 <div className="flex justify-between font-mono tabular-nums">
-                  <span className="text-slate-500">{dict.denseSimilarity}</span>
+                  <span className="text-[hsl(var(--muted-foreground))]">{dict.denseSimilarity}</span>
                   <span>{fmtNum(selectedFrame.reg.zncc, 2)}</span>
                 </div>
               )}
               {selectedFrame.reg.nInliers !== undefined && (
                 <div className="flex justify-between font-mono tabular-nums">
-                  <span className="text-slate-500">{dict.inlierMatches}</span>
+                  <span className="text-[hsl(var(--muted-foreground))]">{dict.inlierMatches}</span>
                   <span>{fmtNum(selectedFrame.reg.nInliers)} / {fmtNum(selectedFrame.reg.nMatches ?? 0)}</span>
                 </div>
               )}
 
               {selectedFrame.reg.reasons.length > 0 && (
-                <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                  <div className="font-medium text-slate-600 dark:text-slate-300">{dict.reasonsLabel}</div>
+                <div className="pt-1.5 border-t border-[hsl(var(--border))] space-y-1">
+                  <div className="font-medium text-[hsl(var(--card-foreground))]">{dict.reasonsLabel}</div>
                   {selectedFrame.reg.reasons.map((r) => (
                     <p key={r} className="text-amber-700 dark:text-amber-300 leading-snug">
                       {translateReason(r, lang)}
@@ -956,10 +956,10 @@ export const WorkspacePage: React.FC<Props> = ({
               )}
 
               {selectedFrame.reg.warnings.length > 0 && (
-                <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                  <div className="font-medium text-slate-600 dark:text-slate-300">{dict.warningsLabel}</div>
+                <div className="pt-1.5 border-t border-[hsl(var(--border))] space-y-1">
+                  <div className="font-medium text-[hsl(var(--card-foreground))]">{dict.warningsLabel}</div>
                   {selectedFrame.reg.warnings.map((w) => (
-                    <p key={w} className="text-slate-500 dark:text-slate-400 leading-snug">
+                    <p key={w} className="text-[hsl(var(--muted-foreground))] leading-snug">
                       {translateReason(w, lang)}
                     </p>
                   ))}
@@ -970,13 +970,13 @@ export const WorkspacePage: React.FC<Props> = ({
 
           {selectedFrame.role === 'closeup' && (
             <div className="space-y-2">
-              <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 cursor-pointer">
+              <label className="flex items-center justify-between gap-2 rounded-2xl border border-[hsl(var(--border))] px-3 py-2 cursor-pointer">
                 <span>{selectedFrame.included ? dict.includeFrame : dict.excludeFrame}</span>
                 <input
                   type="checkbox"
                   checked={selectedFrame.included}
                   onChange={(e) => void updateSelectedFrame({ included: e.target.checked })}
-                  className="accent-sky-600"
+                  className="accent-[hsl(var(--primary))]"
                 />
               </label>
 
@@ -994,7 +994,7 @@ export const WorkspacePage: React.FC<Props> = ({
                     const nextFrames = project.frames.map((f) => (f.id === selectedFrame.id ? forced : f));
                     await persist({ ...project, frames: nextFrames });
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 py-1.5 font-medium"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/12 text-amber-700 dark:text-amber-300 py-2 font-medium cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{dict.forceAccept}</span>
@@ -1007,7 +1007,7 @@ export const WorkspacePage: React.FC<Props> = ({
                   setMode('manual');
                   setRightDrawerOpen(false);
                 }}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 py-1.5 font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="w-full btn-secondary py-2 text-xs"
               >
                 {dict.openManualAlign}
               </button>
@@ -1015,7 +1015,7 @@ export const WorkspacePage: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => void removeSelectedFrame()}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-300 dark:border-red-900/60 text-red-600 dark:text-red-400 py-1.5 font-medium hover:bg-red-50 dark:hover:bg-red-950/30"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-red-300 dark:border-red-900/60 text-red-600 dark:text-red-400 py-2 font-medium hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{dict.removeFrame}</span>
@@ -1056,7 +1056,7 @@ export const WorkspacePage: React.FC<Props> = ({
 
       {/* Advanced Studio Mode & Drawer Bar (Advanced Studio only — keeps Guided Mode focused & mobile-clean) */}
       {workflowMode === 'advanced' && (
-        <div className="px-2.5 lg:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex items-center justify-between gap-2">
+        <div className="px-2.5 lg:px-4 py-2 border-b border-[hsla(var(--border),0.65)] glass flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 lg:hidden shrink-0">
             <button
               type="button"
@@ -1066,10 +1066,10 @@ export const WorkspacePage: React.FC<Props> = ({
               }}
               aria-label={dict.openFramesDrawer}
               aria-expanded={leftDrawerOpen}
-              className={`p-1.5 rounded-md border ${
+              className={`p-1.5 rounded-full border cursor-pointer ${
                 leftDrawerOpen
-                  ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                  : 'border-slate-300 dark:border-slate-700'
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))]'
               }`}
             >
               <PanelLeft className="w-4 h-4" />
@@ -1078,7 +1078,7 @@ export const WorkspacePage: React.FC<Props> = ({
 
           <nav
             aria-label="Workspace modes"
-            className="flex-1 min-w-0 flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto"
+            className="flex-1 min-w-0 flex items-center gap-1 p-1 rounded-full bg-[hsla(var(--muted),0.7)] border border-[hsl(var(--border))] overflow-x-auto"
           >
             {(
               [
@@ -1098,10 +1098,10 @@ export const WorkspacePage: React.FC<Props> = ({
                   setLeftDrawerOpen(false);
                   setRightDrawerOpen(false);
                 }}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   mode === m.id
-                    ? 'bg-white dark:bg-[#0f1623] text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
+                    : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
                 }`}
               >
                 {m.label}
@@ -1118,10 +1118,10 @@ export const WorkspacePage: React.FC<Props> = ({
               }}
               aria-label={dict.openInspectorDrawer}
               aria-expanded={rightDrawerOpen}
-              className={`p-1.5 rounded-md border ${
+              className={`p-1.5 rounded-full border cursor-pointer ${
                 rightDrawerOpen
-                  ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                  : 'border-slate-300 dark:border-slate-700'
+                  ? 'border-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] text-[hsl(var(--primary))]'
+                  : 'border-[hsl(var(--border))]'
               }`}
             >
               <PanelRight className="w-4 h-4" />
@@ -1220,21 +1220,21 @@ export const WorkspacePage: React.FC<Props> = ({
       ) : (
         <div className="flex-1 flex min-h-0 relative overflow-hidden">
           {/* Left Sidebar (Desktop) */}
-          <aside className="hidden lg:flex w-72 border-e border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex-col shrink-0">
+          <aside className="hidden lg:flex w-72 border-e border-[hsl(var(--border))] bg-[hsl(var(--card))] flex-col shrink-0">
             {framesSidebarContent}
           </aside>
 
           {/* Left Drawer (Mobile) */}
           {leftDrawerOpen && (
             <div className="fixed inset-0 z-40 lg:hidden flex">
-              <div className="w-72 max-w-[85vw] bg-white dark:bg-[#0f1623] border-e border-slate-200 dark:border-slate-800 h-full shadow-2xl">
+              <div className="w-72 max-w-[85vw] bg-[hsl(var(--card))] border-e border-[hsl(var(--border))] h-full shadow-2xl">
                 {framesSidebarContent}
               </div>
               <button
                 type="button"
                 aria-label={dict.closePanel}
                 onClick={() => setLeftDrawerOpen(false)}
-                className="flex-1 bg-black/40"
+                className="flex-1 bg-black/45"
               />
             </div>
           )}
@@ -1308,7 +1308,7 @@ export const WorkspacePage: React.FC<Props> = ({
           </section>
 
           {/* Right Inspector Sidebar (Desktop) */}
-          <aside className="hidden lg:flex w-72 border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex-col shrink-0">
+          <aside className="hidden lg:flex w-72 border-s border-[hsl(var(--border))] bg-[hsl(var(--card))] flex-col shrink-0">
             {inspectorContent}
           </aside>
 
@@ -1319,9 +1319,9 @@ export const WorkspacePage: React.FC<Props> = ({
                 type="button"
                 aria-label={dict.closePanel}
                 onClick={() => setRightDrawerOpen(false)}
-                className="flex-1 bg-black/40"
+                className="flex-1 bg-black/45"
               />
-              <div className="w-72 max-w-[85vw] bg-white dark:bg-[#0f1623] border-s border-slate-200 dark:border-slate-800 h-full shadow-2xl">
+              <div className="w-72 max-w-[85vw] bg-[hsl(var(--card))] border-s border-[hsl(var(--border))] h-full shadow-2xl">
                 {inspectorContent}
               </div>
             </div>
@@ -1330,17 +1330,17 @@ export const WorkspacePage: React.FC<Props> = ({
       )}
 
       {/* Bottom Status & Real Worker Progress Bar */}
-      <footer className="h-9 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] px-4 flex items-center justify-between gap-4 text-xs shrink-0">
+      <footer className="h-9 border-t border-[hsla(var(--border),0.65)] glass px-4 flex items-center justify-between gap-4 text-xs shrink-0">
         {progress ? (
           <div className="flex items-center gap-3 flex-1 min-w-0">
-            <Cpu className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <Cpu className="w-3.5 h-3.5 text-[hsl(var(--primary))] shrink-0" />
             <span className="font-medium truncate">
               {progress.stage} ({progress.stageIndex}/{progress.totalStages})
               {progress.detail ? ` · ${progress.detail}` : ''}
             </span>
-            <div className="flex-1 max-w-xs h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="flex-1 max-w-xs h-2 rounded-full bg-[hsl(var(--muted))] overflow-hidden">
               <div
-                className="h-full bg-sky-500 transition-transform duration-150"
+                className="h-full gradient-bg transition-transform duration-150"
                 style={{ width: `${Math.round(progress.fraction * 100)}%` }}
               />
             </div>
@@ -1349,14 +1349,14 @@ export const WorkspacePage: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => engineBridge.cancelJob(activeJobId)}
-                className="rounded border border-red-400/50 px-2 py-0.5 text-[11px] text-red-600 dark:text-red-300"
+                className="rounded-full border border-red-400/50 px-2.5 py-0.5 text-[11px] text-red-600 dark:text-red-300 cursor-pointer"
               >
                 {dict.cancelJob}
               </button>
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-between w-full gap-4 text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+          <div className="flex items-center justify-between w-full gap-4 text-[hsl(var(--muted-foreground))] font-mono tabular-nums truncate">
             <span className="truncate">
               <bdi dir="ltr">{verifiedCount}/{closeups.length}</bdi> {dict.status_verified}
               {project.coverage ? (
@@ -1378,7 +1378,7 @@ export const WorkspacePage: React.FC<Props> = ({
                 saveState.status === 'saved'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : saveState.status === 'saving'
-                    ? 'text-sky-600 dark:text-sky-400'
+                    ? 'text-[hsl(var(--primary))]'
                     : saveState.status === 'unsaved'
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-red-600 dark:text-red-400'
@@ -1410,9 +1410,9 @@ export const WorkspacePage: React.FC<Props> = ({
 
       {/* Drag-and-Drop Overlay */}
       {dragOver && (
-        <div className="pointer-events-none fixed inset-0 z-50 bg-sky-600/20 border-4 border-dashed border-sky-500 flex items-center justify-center">
-          <div className="rounded-xl bg-[#0b1120]/90 text-white px-6 py-4 text-sm font-semibold shadow-2xl flex items-center gap-2">
-            <Layers className="w-5 h-5 text-sky-400" />
+        <div className="pointer-events-none fixed inset-0 z-50 bg-[hsla(var(--primary),0.16)] border-4 border-dashed border-[hsl(var(--primary))] flex items-center justify-center">
+          <div className="rounded-3xl bg-[hsl(var(--card))] border border-[hsl(var(--border))] text-[hsl(var(--card-foreground))] px-6 py-4 text-sm font-semibold shadow-elevated flex items-center gap-2.5">
+            <Layers className="w-5 h-5 text-[hsl(var(--primary))]" />
             <span>{dict.dropHint}</span>
           </div>
         </div>

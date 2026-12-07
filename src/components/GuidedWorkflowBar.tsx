@@ -33,17 +33,17 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
   const canClickNext = !isLast && activeMeta.canProceedNext;
 
   return (
-    <div className="bg-white dark:bg-[#0f1623] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 px-3 sm:px-5 py-2 shrink-0 flex flex-col gap-2">
+    <div className="glass border-b border-[hsla(var(--border),0.65)] text-[hsl(var(--foreground))] px-3 sm:px-5 py-2.5 shrink-0 flex flex-col gap-2">
       {/* Row 1: Mode Switcher + Desktop XL Full Stepper */}
       <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-[#090d16] p-1 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="inline-flex items-center gap-1 bg-[hsla(var(--muted),0.65)] p-1 rounded-full border border-[hsl(var(--border))] shrink-0">
           <button
             type="button"
             onClick={() => onToggleMode('guided')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               workflowMode === 'guided'
-                ? 'bg-[#C62828] hover:bg-[#AD1F1F] text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
+                : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
             }`}
           >
             <Compass className="w-3.5 h-3.5 shrink-0" />
@@ -52,10 +52,10 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onToggleMode('advanced')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
               workflowMode === 'advanced'
-                ? 'bg-slate-900 dark:bg-slate-800 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-[hsl(var(--card))] text-[hsl(var(--foreground))] border border-[hsla(var(--primary),0.45)] shadow-xs'
+                : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
             }`}
           >
             <Sliders className="w-3.5 h-3.5 shrink-0" />
@@ -76,16 +76,16 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
                     disabled={locked}
                     onClick={() => onSelectStage(st.id)}
                     title={!st.canEnter ? st.blockedReason : st.hint}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors shrink-0 ${
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-all shrink-0 cursor-pointer ${
                       current
-                        ? 'bg-sky-600 text-white shadow-xs'
+                        ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
                         : st.needsRerun
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                          ? 'bg-amber-500/12 border border-amber-500/35 text-amber-800 dark:text-amber-300'
                           : st.complete
-                            ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                            ? 'bg-emerald-500/12 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
                             : locked
-                              ? 'bg-slate-100 dark:bg-slate-900 text-slate-400 dark:text-slate-600 cursor-not-allowed'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                              ? 'bg-[hsla(var(--muted),0.4)] text-[hsl(var(--muted-foreground))] opacity-55 cursor-not-allowed'
+                              : 'bg-[hsla(var(--muted),0.75)] text-[hsl(var(--foreground))] hover:bg-[hsla(var(--primary),0.14)]'
                     }`}
                   >
                     <span className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold bg-black/15 dark:bg-black/30 shrink-0">
@@ -102,7 +102,7 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
                     </span>
                   </button>
                   {idx < evaluation.stages.length - 1 && (
-                    <span className="text-slate-300 dark:text-slate-700 text-xs">›</span>
+                    <span className="text-[hsl(var(--muted-foreground))] opacity-45 text-xs">›</span>
                   )}
                 </React.Fragment>
               );
@@ -125,16 +125,16 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
                 onClick={() => onSelectStage(st.id)}
                 title={String(dict[st.titleKey as keyof typeof dict] || st.id)}
                 aria-label={String(dict[st.titleKey as keyof typeof dict] || st.id)}
-                className={`min-h-[30px] flex items-center justify-center gap-1 px-1 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                className={`min-h-[30px] flex items-center justify-center gap-1 px-1 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                   current
-                    ? 'bg-sky-600 text-white shadow-xs'
+                    ? 'bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] text-white shadow-xs'
                     : st.needsRerun
-                      ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                      ? 'bg-amber-500/12 border border-amber-500/35 text-amber-800 dark:text-amber-300'
                       : st.complete
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                        ? 'bg-emerald-500/12 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
                         : locked
-                          ? 'bg-slate-100 dark:bg-slate-900 text-slate-400 dark:text-slate-600 cursor-not-allowed'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          ? 'bg-[hsla(var(--muted),0.4)] text-[hsl(var(--muted-foreground))] opacity-55 cursor-not-allowed'
+                          : 'bg-[hsla(var(--muted),0.75)] text-[hsl(var(--foreground))]'
                 }`}
               >
                 {locked ? (
@@ -152,15 +152,15 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
 
       {/* Row 2/3: Active Stage Context & Prev / Next Controls */}
       {workflowMode === 'guided' && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800 px-3 py-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl bg-[hsla(var(--card),0.8)] border border-[hsl(var(--border))] px-3.5 py-2.5">
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-950/70 px-2 py-0.5 rounded border border-sky-200 dark:border-sky-800/60 shrink-0">
+              <span className="text-[11px] font-mono font-bold text-[hsl(var(--primary))] bg-[hsla(var(--primary),0.14)] px-2.5 py-0.5 rounded-full border border-[hsla(var(--primary),0.3)] shrink-0">
                 <bdi dir="ltr">
                   {dict.stepLabelPrefix} {activeMeta.index} {dict.stepOfLabel} {evaluation.stages.length}
                 </bdi>
               </span>
-              <h2 className="text-xs sm:text-sm font-semibold truncate">
+              <h2 className="font-display text-xs sm:text-sm font-semibold truncate">
                 {dict[activeMeta.titleKey as keyof typeof dict]}
               </h2>
               {activeMeta.needsRerun && (
@@ -170,7 +170,7 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 leading-snug">
+            <p className="text-[11px] sm:text-xs text-[hsl(var(--muted-foreground))] leading-snug">
               {activeMeta.hint}
             </p>
             {!isLast && !activeMeta.canProceedNext && activeMeta.blockedReason && (
@@ -186,7 +186,7 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
               type="button"
               disabled={activeIdx === 0}
               onClick={onPrevStage}
-              className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+              className="btn-secondary min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 text-xs whitespace-nowrap"
             >
               {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
               <span>{dict.guidedPrev}</span>
@@ -196,7 +196,7 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
               disabled={!canClickNext}
               onClick={onNextStage}
               title={activeMeta.blockedReason}
-              className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-[34px] rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+              className="btn-primary min-h-[38px] sm:min-h-[34px] px-4 py-1.5 text-xs whitespace-nowrap"
             >
               <span>{dict.guidedNext}</span>
               {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}

@@ -133,9 +133,9 @@ export const ManualAlignView: React.FC<Props> = ({
           else ctx.lineTo(sx, sy);
         });
         ctx.closePath();
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 2;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.16)';
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -145,7 +145,7 @@ export const ManualAlignView: React.FC<Props> = ({
         const px = ox + (isOverview ? p.ox : p.fx) * s;
         const py = oy + (isOverview ? p.oy : p.fy) * s;
         ctx.save();
-        ctx.fillStyle = '#0284c7';
+        ctx.fillStyle = '#9333ea';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -193,7 +193,7 @@ export const ManualAlignView: React.FC<Props> = ({
 
   if (!closeupFrame || !overviewFrame) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8 text-sm text-slate-500">
+      <div className="flex-1 flex items-center justify-center p-8 text-sm text-[hsl(var(--muted-foreground))]">
         {dict.selectFramePrompt}
       </div>
     );
@@ -357,13 +357,13 @@ export const ManualAlignView: React.FC<Props> = ({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-600 dark:text-slate-300">
+      <div className="px-4 py-2.5 glass border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
           {pendingClosePt ? dict.manualClickOverviewHint : dict.manualInstructions}
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-mono tabular-nums text-slate-500">
+          <span className="text-xs font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
             <bdi dir="ltr">{pairs.length}</bdi> {dict.pointsCountLabel}
             {previewFit?.ok && (
               <>
@@ -377,7 +377,7 @@ export const ManualAlignView: React.FC<Props> = ({
             type="button"
             disabled={pairs.length === 0}
             onClick={() => setPairs((p) => p.slice(0, -1))}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs disabled:opacity-40"
+            className="btn-secondary px-3 py-1 text-xs"
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>{dict.undoPoint}</span>
@@ -390,7 +390,7 @@ export const ManualAlignView: React.FC<Props> = ({
               setPairs([]);
               setPendingClosePt(null);
             }}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs disabled:opacity-40"
+            className="btn-secondary px-3 py-1 text-xs"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{dict.clearPoints}</span>
@@ -398,11 +398,11 @@ export const ManualAlignView: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 min-h-[280px] divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 bg-slate-100 dark:bg-[#070b12]">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 min-h-[280px] divide-y md:divide-y-0 md:divide-x divide-[hsl(var(--border))] bg-[hsla(var(--muted),0.35)] dark:bg-[#0a0710]">
         <div className="relative min-h-[220px] flex flex-col">
-          <div className="px-3 py-1.5 text-xs font-medium bg-white/80 dark:bg-[#0f1623]/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <span className="truncate">{closeupFrame.name}</span>
-            <button type="button" onClick={() => setClCam({ zoom: 1, cx: 0.5, cy: 0.5 })} className="text-sky-500 text-xs shrink-0">
+          <div className="px-3.5 py-2 text-xs font-medium bg-[hsla(var(--card),0.85)] backdrop-blur-sm border-b border-[hsl(var(--border))] flex items-center justify-between">
+            <span className="truncate font-semibold">{closeupFrame.name}</span>
+            <button type="button" onClick={() => setClCam({ zoom: 1, cx: 0.5, cy: 0.5 })} className="text-[hsl(var(--primary))] hover:underline text-xs font-medium shrink-0">
               {dict.resetView}
             </button>
           </div>
@@ -417,9 +417,9 @@ export const ManualAlignView: React.FC<Props> = ({
         </div>
 
         <div className="relative min-h-[220px] flex flex-col">
-          <div className="px-3 py-1.5 text-xs font-medium bg-white/80 dark:bg-[#0f1623]/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <span className="truncate">{overviewFrame.name}</span>
-            <button type="button" onClick={() => setOvCam({ zoom: 1, cx: 0.5, cy: 0.5 })} className="text-sky-500 text-xs shrink-0">
+          <div className="px-3.5 py-2 text-xs font-medium bg-[hsla(var(--card),0.85)] backdrop-blur-sm border-b border-[hsl(var(--border))] flex items-center justify-between">
+            <span className="truncate font-semibold">{overviewFrame.name}</span>
+            <button type="button" onClick={() => setOvCam({ zoom: 1, cx: 0.5, cy: 0.5 })} className="text-[hsl(var(--primary))] hover:underline text-xs font-medium shrink-0">
               {dict.resetView}
             </button>
           </div>
@@ -434,13 +434,13 @@ export const ManualAlignView: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1623] flex flex-wrap items-center justify-between gap-3">
-        <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+      <div className="px-4 py-2.5 glass border-x-0 border-b-0 flex flex-wrap items-center justify-between gap-3">
+        <label className="inline-flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] cursor-pointer">
           <input
             type="checkbox"
             checked={refine}
             onChange={(e) => setRefine(e.target.checked)}
-            className="h-3.5 w-3.5 accent-sky-600"
+            className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
           />
           <span>{dict.refineAutomatically}</span>
         </label>
@@ -449,7 +449,7 @@ export const ManualAlignView: React.FC<Props> = ({
           type="button"
           disabled={busy || pairs.length < 4 || !previewFit?.ok}
           onClick={() => void onApply(closeupFrame.id, pairs, refine)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] hover:bg-[#AD1F1F] active:bg-[#8F1818] disabled:opacity-40 text-white px-4 py-1.5 text-xs font-semibold"
+          className="btn-primary px-4 py-1.5 text-xs"
         >
           <Check className="w-3.5 h-3.5" />
           <span>{dict.applyManual}</span>

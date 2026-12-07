@@ -172,7 +172,15 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100 overflow-hidden">
+      <div className="min-h-screen h-screen flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))] overflow-hidden relative">
+        {/* Subtle VELORA atmospheric backdrop wash & floating gradient orbs */}
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+          <div className="absolute inset-0 bg-gradient-to-br from-[hsla(var(--lavender-light),0.16)] via-transparent to-[hsla(var(--peach-light),0.14)] dark:from-[hsla(var(--lavender-light),0.12)] dark:to-[hsla(var(--peach-light),0.08)]" />
+          <div className="absolute -top-24 -end-24 w-96 h-96 rounded-full bg-gradient-to-r from-[hsla(var(--primary),0.16)] to-[hsla(var(--accent),0.16)] blur-3xl animate-float" />
+          <div className="absolute -bottom-24 -start-24 w-80 h-80 rounded-full bg-gradient-to-r from-[hsla(var(--secondary),0.14)] to-[hsla(var(--mint),0.14)] blur-3xl animate-float-delayed" />
+        </div>
+
+        <div className="relative z-10 flex-1 flex flex-col min-h-0">
         <TopBar
           lang={settings.language}
           activeRoute={route}
@@ -288,6 +296,7 @@ export default function App() {
           toasts={toasts}
           onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
         />
+        </div>
       </div>
     </ErrorBoundary>
   );
