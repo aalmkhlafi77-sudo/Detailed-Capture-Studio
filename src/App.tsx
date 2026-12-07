@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DiagnosticPanel } from './components/DiagnosticPanel';
+import { DesignerSignature } from './components/DesignerSignature';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator, UpdatePromptBanner } from './components/PWAComponents';
 import { ToastHub, type ToastMessage } from './components/ToastHub';
@@ -267,6 +268,8 @@ export default function App() {
             onOpenDiagnostic={() => setDiagnosticOpen(true)}
           />
         )}
+
+        <DesignerSignature />
 
         <DiagnosticPanel
           open={diagnosticOpen}
