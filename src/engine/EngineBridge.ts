@@ -37,21 +37,17 @@ class EngineBridgeImpl {
         const job = this.pending.get(msg.jobId);
         if (!job) return;
         if (msg.type === 'progress') {
-          job.onProgress?.(msg.progress);
+          if (!this.cancelled.has(msg.jobId)) job.onProgress?.(msg.progress);
           return;
         }
         this.pending.delete(msg.jobId);
-        if (msg.type === 'result' && this.cancelled.has(msg.jobId)) {
-          // A late result from a job the user cancelled must never resolve.
-          this.cancelled.delete(msg.jobId);
+        if (this.cancelled.has(msg.jobId)) {
+          // Cancellation also wins over a late fallback request from the worker.
           job.reject(new Error('JOB_CANCELLED'));
+        } else if (msg.type === 'result') {
+          job.resolve(msg.data);
         } else {
-          this.cancelled.delete(msg.jobId);
-          if (msg.type === 'result') {
-            job.resolve(msg.data);
-          } else {
-            job.reject(new Error(msg.error));
-          }
+          job.reject(new Error(msg.error));
         }
       };
       this.worker.onerror = (ev) => {
@@ -101,7 +97,12 @@ class EngineBridgeImpl {
         onProgress,
       });
       // Transferable buffers (decoded RGBA) move instead of copying megabytes.
-      w.postMessage(msg, transfer ?? []);
+      try {
+        w.postMessage(msg, transfer ?? []);
+      } catch (error) {
+        this.pending.delete(jobId);
+        reject(error);
+      }
     });
   }
 
@@ -185,7 +186,7 @@ class EngineBridgeImpl {
       if (err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
         const fallbackImage = await this.decodeOnMainThread(blob, 'single', orientation);
         // Re-run under the SAME job id so the UI cancel button still applies.
-        return this.runJob(
+        return await this.runJob(
           jobId,
           {
             type: 'analyzeFrame',
@@ -197,6 +198,8 @@ class EngineBridgeImpl {
         );
       }
       throw err;
+    } finally {
+      this.cancelled.delete(jobId);
     }
   }
 
@@ -212,25 +215,29 @@ class EngineBridgeImpl {
   }> {
     const jobId = `job_${++this.seq}`;
     onJobId?.(jobId);
-    const blobs = await this.gatherProjectBlobs(project);
+    let blobs: Record<string, Blob> | undefined;
     try {
+      blobs = await this.gatherProjectBlobs(project);
       return await this.runJob(
         jobId,
         { type: 'register', jobId, payload: { project, blobs } },
         onProgress
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
-        const frames = project.frames.filter((f) => !f.removed && blobs[f.id]);
-        const decodedFallback = await this.decodeFallbackChunked(blobs, frames, jobId, onProgress);
-        return this.runJob(
+      const available = blobs;
+      if (available && err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
+        const frames = project.frames.filter((f) => !f.removed && available[f.id]);
+        const decodedFallback = await this.decodeFallbackChunked(available, frames, jobId, onProgress);
+        return await this.runJob(
           jobId,
-          { type: 'register', jobId, payload: { project, blobs, decodedFallback } },
+          { type: 'register', jobId, payload: { project, blobs: available, decodedFallback } },
           onProgress,
           this.fallbackTransfers(decodedFallback)
         );
       }
       throw err;
+    } finally {
+      this.cancelled.delete(jobId);
     }
   }
 
@@ -253,7 +260,7 @@ class EngineBridgeImpl {
       if (err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
         const frames = project.frames.filter((f) => !f.removed && blobs[f.id]);
         const decodedFallback = await this.decodeFallbackChunked(blobs, frames, jobId, onProgress);
-        return this.runJob(
+        return await this.runJob(
           jobId,
           { type: 'manualAlign', jobId, payload: { project, frameId, points, refine, blobs, decodedFallback } },
           onProgress,
@@ -261,6 +268,8 @@ class EngineBridgeImpl {
         );
       }
       throw err;
+    } finally {
+      this.cancelled.delete(jobId);
     }
   }
 
@@ -272,15 +281,17 @@ class EngineBridgeImpl {
   ): Promise<FusionResultBundle> {
     const jobId = `job_${++this.seq}`;
     onJobId?.(jobId);
-    const blobs = await this.gatherProjectBlobs(project);
+    let blobs: Record<string, Blob> | undefined;
     try {
+      blobs = await this.gatherProjectBlobs(project);
       return await this.runJob(
         jobId,
         { type: 'fuse', jobId, payload: { project, blobs, inputHash } },
         onProgress
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
+      const available = blobs;
+      if (available && err instanceof Error && err.message === 'NEEDS_MAIN_DECODE') {
         // Only decode the frames fusion actually needs (overview + active close-ups).
         const ovFrame = project.frames.find((f) => f.role === 'overview');
         const active = project.frames.filter(
@@ -290,18 +301,20 @@ class EngineBridgeImpl {
             f.included &&
             (f.reg?.status === 'verified' || f.reg?.status === 'manual') &&
             f.reg.H?.length === 9 &&
-            blobs[f.id]
+            available[f.id]
         );
-        const frames = ovFrame && blobs[ovFrame.id] ? [ovFrame, ...active] : active;
-        const decodedFallback = await this.decodeFallbackChunked(blobs, frames, jobId, onProgress);
-        return this.runJob(
+        const frames = ovFrame && available[ovFrame.id] ? [ovFrame, ...active] : active;
+        const decodedFallback = await this.decodeFallbackChunked(available, frames, jobId, onProgress);
+        return await this.runJob(
           jobId,
-          { type: 'fuse', jobId, payload: { project, blobs, inputHash, decodedFallback } },
+          { type: 'fuse', jobId, payload: { project, blobs: available, inputHash, decodedFallback } },
           onProgress,
           this.fallbackTransfers(decodedFallback)
         );
       }
       throw err;
+    } finally {
+      this.cancelled.delete(jobId);
     }
   }
 }

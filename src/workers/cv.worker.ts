@@ -28,6 +28,7 @@ export type WorkerRequest =
   | { type: 'fuse'; jobId: string; payload: { project: ProjectRecord; blobs: Record<string, Blob>; inputHash: string; decodedFallback?: Record<string, WorkerDecodedImage> } };
 
 const cancelledJobs = new Set<string>();
+const activeJobs = new Set<string>();
 
 function postProgress(jobId: string, progress: WorkerProgress): void {
   self.postMessage({ type: 'progress', jobId, progress });
@@ -85,11 +86,12 @@ async function decodeBlobOriented(
 self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
   if (msg.type === 'cancel') {
-    cancelledJobs.add(msg.jobId);
+    if (activeJobs.has(msg.jobId)) cancelledJobs.add(msg.jobId);
     return;
   }
 
   const { jobId } = msg;
+  activeJobs.add(jobId);
   try {
     if (msg.type === 'analyzeFrame') {
       const { blob, orientation, fallbackImage } = msg.payload;
@@ -337,6 +339,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     const message = err instanceof Error ? err.message : String(err);
     self.postMessage({ type: 'error', jobId, error: message });
   } finally {
+    activeJobs.delete(jobId);
     cancelledJobs.delete(jobId);
   }
 };
