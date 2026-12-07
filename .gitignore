@@ -1,8 +1,14 @@
 node_modules/
 build/
 dist/
+dev-dist/
 coverage/
+test-results/
+playwright-report/
 .DS_Store
 *.log
 .env*
 !.env.example
+# Upstream reference material is kept locally for provenance review only and
+# must never be shipped in the production bundle or re-uploaded publicly.
+reference/
