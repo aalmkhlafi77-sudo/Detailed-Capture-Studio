@@ -5,7 +5,7 @@
 import JSZip from 'jszip';
 import { parseImageMetadata, sanitizeFilename } from './exif';
 import { computeMeasurement } from './measure';
-import { getBlob, putBlob } from '../storage/opfs';
+import { deletePrefix, getBlob, putBlob } from '../storage/opfs';
 import { defaultFusionSettings, saveProject } from '../storage/projectDb';
 import type { FrameRecord, FusionManifest, ProjectRecord } from '../types/project';
 
@@ -111,7 +111,7 @@ export async function exportProjectArchiveZip(
     const f = safeProj.frames[i];
     const blob = await getBlob(f.blobKey);
     if (blob) {
-      zip.file(`frames/${f.id}_${sanitizeFilename(f.name)}`, blob);
+      zip.file(frameArchivePath(f), blob);
     }
     if (f.thumbKey) {
       const tb = await getBlob(f.thumbKey);
@@ -133,10 +133,43 @@ export async function exportProjectArchiveZip(
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 5 } });
 }
 
-function isSafeZipPath(path: string): boolean {
-  if (!path || path.startsWith('/') || path.startsWith('\\') || path.includes('\0')) return false;
-  if (path.includes('..')) return false;
+// ---------------------------------------------------------------------------
+// Safe .dcap.zip import (DC21-A01/A02)
+//
+// Security model:
+//  1. The ZIP central directory is parsed directly from the raw bytes following
+//     the public PKWARE APPNOTE specification (EOCD / ZIP64 EOCD / central
+//     directory records). We never rely on undocumented JSZip internals such
+//     as `_data.uncompressedSize`.
+//  2. Declared uncompressed sizes are validated BEFORE any decompression:
+//     per-entry cap, cumulative cap, entry count, path safety, extension
+//     allow-list, encryption flag, duplicate/conflicting names and ZIP64
+//     entries whose sizes cannot be verified are all rejected.
+//  3. During extraction every entry's ACTUAL decompressed byte length is
+//     re-checked against the same caps, so a lying central directory cannot
+//     cause an unbounded allocation. Extraction is aborted at the first
+//     violation.
+//  4. Nothing is written to storage until the whole archive has been parsed
+//     and validated; on any failure the partially written (new-id) tree is
+//     deleted and the current project is never touched.
+// ---------------------------------------------------------------------------
+
+export function isSafeZipPath(path: string): boolean {
+  if (!path || path.includes('\0')) return false;
+  // Reject absolute paths (POSIX + UNC) and Windows drive / scheme-like prefixes.
+  if (path.startsWith('/') || path.startsWith('\\')) return false;
   if (/^[A-Za-z]:/.test(path)) return false;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) return false;
+  // Validate each path SEGMENT (both separators) instead of searching for ".."
+  // anywhere, so legitimate names like "scan..jpg" are allowed while real
+  // traversal ("../evil", "a/../../b", "a/..\\b") is blocked.
+  const segments = path.split(/[\\/]+/);
+  for (const seg of segments) {
+    if (seg === '' || seg === '.' || seg === '..') return false;
+  }
+  // Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
+  const base = segments[segments.length - 1].split('.')[0].toUpperCase();
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base)) return false;
   return true;
 }
 
@@ -144,126 +177,320 @@ const ALLOWED_ARCHIVE_EXT = /\.(json|jpg|jpeg|png|webp|tif|tiff)$/i;
 const MAX_ZIP_ENTRIES = 16000;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
 const MAX_SINGLE_ENTRY_BYTES = 128 * 1024 * 1024;
+const MAX_ARCHIVE_FRAMES = 512;
+const MAX_PROJECT_JSON_BYTES = 8 * 1024 * 1024;
 
-export async function importProjectArchiveZip(file: File): Promise<ProjectRecord> {
+export interface ZipCentralEntry {
+  name: string;
+  flags: number;
+  method: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  isDir: boolean;
+  /** true when sizes could not be determined from spec-visible fields */
+  unverifiable: boolean;
+}
+
+function readU16(b: Uint8Array, off: number): number {
+  return b[off] | (b[off + 1] << 8);
+}
+function readU32(b: Uint8Array, off: number): number {
+  return (b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)) >>> 0;
+}
+function readU64(b: Uint8Array, off: number): number {
+  const lo = readU32(b, off);
+  const hi = readU32(b, off + 4);
+  return hi * 4294967296 + lo;
+}
+
+/**
+ * Parses the ZIP End Of Central Directory (and ZIP64 variants) plus every
+ * central directory record, per the public PKWARE APPNOTE spec. Returns only
+ * spec-documented fields — no library internals are used.
+ */
+export function parseZipCentralDirectory(bytes: Uint8Array): ZipCentralEntry[] {
+  if (bytes.length < 22) throw new Error('Archive rejected: file too small to be a ZIP.');
+  // Locate EOCD (signature 0x06054b50) scanning backwards over the max comment size.
+  const minStart = Math.max(0, bytes.length - 22 - 65535);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= minStart; i--) {
+    if (readU32(bytes, i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('Archive rejected: End Of Central Directory not found (not a ZIP or corrupt).');
+
+  let entriesTotal = readU16(bytes, eocd + 10);
+  let cdSize = readU32(bytes, eocd + 12);
+  let cdOffset = readU32(bytes, eocd + 16);
+
+  // ZIP64: EOCD locator sits immediately before EOCD.
+  if (
+    (entriesTotal === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) &&
+    eocd >= 20 &&
+    readU32(bytes, eocd - 20) === 0x07064b50
+  ) {
+    const z64Eocd = readU32(bytes, eocd - 20 + 8);
+    if (z64Eocd + 56 <= bytes.length && readU32(bytes, z64Eocd) === 0x06064b50) {
+      entriesTotal = readU64(bytes, z64Eocd + 32);
+      cdSize = readU64(bytes, z64Eocd + 40);
+      cdOffset = readU64(bytes, z64Eocd + 48);
+    }
+  }
+
+  if (entriesTotal > MAX_ZIP_ENTRIES) {
+    throw new Error(`Archive rejected: too many entries (${entriesTotal}).`);
+  }
+  if (cdOffset + cdSize > bytes.length) {
+    throw new Error('Archive rejected: central directory extends beyond file bounds.');
+  }
+
+  const decoder = new TextDecoder('utf-8');
+  const out: ZipCentralEntry[] = [];
+  let pos = cdOffset;
+  for (let n = 0; n < entriesTotal; n++) {
+    if (pos + 46 > bytes.length || readU32(bytes, pos) !== 0x02014b50) {
+      throw new Error('Archive rejected: corrupt central directory record.');
+    }
+    const flags = readU16(bytes, pos + 8);
+    const method = readU16(bytes, pos + 10);
+    let compressedSize = readU32(bytes, pos + 20);
+    let uncompressedSize = readU32(bytes, pos + 24);
+    const nameLen = readU16(bytes, pos + 28);
+    const extraLen = readU16(bytes, pos + 30);
+    const commentLen = readU16(bytes, pos + 32);
+    const localOffset = readU32(bytes, pos + 42);
+    const nameStart = pos + 46;
+    if (nameStart + nameLen > bytes.length) {
+      throw new Error('Archive rejected: truncated entry name in central directory.');
+    }
+    const name = decoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
+
+    let unverifiable = false;
+    // ZIP64 extra field (header id 0x0001) carries the real 64-bit sizes.
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      const extraStart = nameStart + nameLen;
+      let ep = extraStart;
+      const extraEnd = extraStart + extraLen;
+      let found64 = false;
+      while (ep + 4 <= extraEnd) {
+        const hid = readU16(bytes, ep);
+        const hsz = readU16(bytes, ep + 2);
+        if (hid === 0x0001) {
+          let q = ep + 4;
+          if (uncompressedSize === 0xffffffff) {
+            if (q + 8 > extraEnd) break;
+            uncompressedSize = readU64(bytes, q);
+            q += 8;
+          }
+          if (compressedSize === 0xffffffff) {
+            if (q + 8 > extraEnd) break;
+            compressedSize = readU64(bytes, q);
+            q += 8;
+          }
+          found64 = true;
+          break;
+        }
+        ep += 4 + hsz;
+      }
+      if (!found64) unverifiable = true; // sizes not verifiable from spec fields -> caller must reject
+    }
+
+    out.push({
+      name,
+      flags,
+      method,
+      compressedSize,
+      uncompressedSize,
+      isDir: name.endsWith('/') || name.endsWith('\\'),
+      unverifiable,
+    });
+    pos = nameStart + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+/** Validates the archive plan (declared sizes, paths, counts) before decompression. */
+export function validateZipPlan(entries: ZipCentralEntry[]): { files: ZipCentralEntry[]; totalUncompressed: number } {
+  const files: ZipCentralEntry[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  for (const e of entries) {
+    if (e.isDir) continue;
+    if (e.flags & 0x0001) {
+      throw new Error(`Archive rejected: encrypted entry "${e.name}" is not supported.`);
+    }
+    if (e.unverifiable) {
+      throw new Error(`Archive rejected: cannot verify size of ZIP64 entry "${e.name}"; refusing to decompress.`);
+    }
+    if (!isSafeZipPath(e.name)) {
+      throw new Error(`Archive rejected: unsafe path "${e.name}".`);
+    }
+    if (!ALLOWED_ARCHIVE_EXT.test(e.name)) {
+      throw new Error(`Archive rejected: unsupported file type "${e.name}".`);
+    }
+    const normalized = e.name.normalize('NFC');
+    if (seen.has(normalized)) {
+      throw new Error(`Archive rejected: duplicate/conflicting entry "${e.name}".`);
+    }
+    seen.add(normalized);
+    if (e.uncompressedSize > MAX_SINGLE_ENTRY_BYTES) {
+      throw new Error(`Archive rejected: entry "${e.name}" exceeds per-file limit (${MAX_SINGLE_ENTRY_BYTES / 1048576} MB).`);
+    }
+    total += e.uncompressedSize;
+    if (total > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new Error(`Archive rejected: cumulative uncompressed size exceeds ${MAX_ZIP_UNCOMPRESSED_BYTES / 1048576} MB.`);
+    }
+    files.push(e);
+  }
+  if (files.length === 0) throw new Error('Archive rejected: no files found.');
+  if (files.length > MAX_ZIP_ENTRIES) throw new Error('Archive rejected: too many entries.');
+  return { files, totalUncompressed: total };
+}
+
+/** Extracts one entry while enforcing the ACTUAL decompressed size caps. */
+async function extractEntryCapped(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entry: any,
+  state: { running: number },
+  label: string
+): Promise<Uint8Array> {
+  const u8: Uint8Array = await entry.async('uint8array');
+  if (u8.byteLength > MAX_SINGLE_ENTRY_BYTES) {
+    throw new Error(`Archive rejected: "${label}" decompresses beyond the per-file limit.`);
+  }
+  state.running += u8.byteLength;
+  if (state.running > MAX_ZIP_UNCOMPRESSED_BYTES) {
+    throw new Error(`Archive rejected: cumulative decompressed data exceeds ${MAX_ZIP_UNCOMPRESSED_BYTES / 1048576} MB.`);
+  }
+  return u8;
+}
+
+/** Deterministic archive path for a frame's original file (export + import must agree). */
+export function frameArchivePath(frame: { id: string; name: string }): string {
+  return `frames/${frame.id}_${sanitizeFilename(frame.name)}`;
+}
+
+export async function importProjectArchiveZip(file: File | Blob): Promise<ProjectRecord> {
   if (file.size > MAX_ZIP_UNCOMPRESSED_BYTES) {
-    throw new Error('Archive exceeds maximum supported size (512 MB).');
+    throw new Error(`Archive file exceeds maximum supported size (${MAX_ZIP_UNCOMPRESSED_BYTES / 1048576} MB).`);
   }
-  const zip = await JSZip.loadAsync(file);
-  const entryNames = Object.keys(zip.files);
-  if (entryNames.length > MAX_ZIP_ENTRIES) {
-    throw new Error('Archive rejected: too many entries.');
-  }
+  const buf = await file.arrayBuffer();
+  const raw = new Uint8Array(buf);
 
-  let runningBytes = 0;
-  for (const name of entryNames) {
-    const entry = zip.files[name];
-    if (entry.dir) continue;
-    if (!isSafeZipPath(name) || !ALLOWED_ARCHIVE_EXT.test(name)) {
-      throw new Error(`Archive rejected: unsafe or unsupported path "${name}".`);
-    }
-    const metaSize = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
-    if (metaSize > MAX_SINGLE_ENTRY_BYTES) {
-      throw new Error(`Archive entry "${name}" exceeds per-file safety limit.`);
-    }
-    runningBytes += metaSize;
-    if (runningBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
-      throw new Error('Archive exceeds uncompressed safety limit (512 MB).');
-    }
-  }
+  // 1) Validate the declared plan from the raw central directory BEFORE decompressing anything.
+  const plan = validateZipPlan(parseZipCentralDirectory(raw));
+  const zip = await JSZip.loadAsync(raw);
+  const entryNames = new Set(plan.files.map((f) => f.name));
 
+  // 2) Read + validate project.json structure before touching storage.
   const projEntry = zip.file('project.json');
-  if (!projEntry) {
-    throw new Error('Invalid .dcap.zip archive: missing project.json.');
+  if (!projEntry) throw new Error('Invalid .dcap.zip archive: missing project.json.');
+  const state = { running: 0 };
+  const jsonU8 = await extractEntryCapped(projEntry, state, 'project.json');
+  if (jsonU8.byteLength > MAX_PROJECT_JSON_BYTES) {
+    throw new Error('Invalid .dcap.zip archive: project.json too large.');
   }
-
-  const rawJson = await projEntry.async('string');
-  const parsed = JSON.parse(rawJson) as Partial<ProjectRecord>;
+  let parsed: Partial<ProjectRecord>;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(jsonU8)) as Partial<ProjectRecord>;
+  } catch {
+    throw new Error('Invalid .dcap.zip archive: project.json is not valid JSON.');
+  }
   if (!parsed || typeof parsed.name !== 'string' || !Array.isArray(parsed.frames)) {
     throw new Error('Invalid project.json schema in archive.');
   }
+  if (parsed.frames.length > MAX_ARCHIVE_FRAMES) {
+    throw new Error(`Invalid project.json: too many frames (${parsed.frames.length}).`);
+  }
+  for (const f of parsed.frames) {
+    if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || f.id.includes('/') || f.name.includes('/')) {
+      throw new Error('Invalid project.json: frame entries must have safe id/name strings.');
+    }
+  }
 
+  // 3) Write everything under a brand-new project id; on ANY failure remove the partial tree.
   const newId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const frames: FrameRecord[] = [];
-
-  for (const oldF of parsed.frames) {
-    if (!oldF || !oldF.id || !oldF.name) continue;
-    const expectedPath = `frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
-    const matchedKey =
-      zip.file(expectedPath)
+  try {
+    const frames: FrameRecord[] = [];
+    for (const oldF of parsed.frames) {
+      if (!oldF || !oldF.id || !oldF.name) continue;
+      const expectedPath = frameArchivePath(oldF);
+      const matchedKey = entryNames.has(expectedPath)
         ? expectedPath
-        : entryNames.find((k) => k.startsWith(`frames/${oldF.id}_`));
-    if (!matchedKey) continue;
+        : plan.files.find((k) => k.name.startsWith(`frames/${oldF.id}_`))?.name;
+      if (!matchedKey) continue;
 
-    const u8 = await zip.file(matchedKey)!.async('uint8array');
-    if (u8.byteLength > MAX_SINGLE_ENTRY_BYTES) {
-      throw new Error(`Frame ${oldF.name} exceeds max file size limit.`);
+      const u8 = await extractEntryCapped(zip.file(matchedKey)!, state, matchedKey);
+      const meta = parseImageMetadata(u8);
+      if (meta.format === 'unknown') {
+        throw new Error(`Frame ${oldF.name} is not a recognized image format.`);
+      }
+
+      const blobKey = `projects/${newId}/frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
+      await putBlob(blobKey, new Blob([u8.slice()], { type: meta.mime }));
+
+      let thumbKey: string | undefined;
+      const thumbEntry = zip.file(`thumbs/${oldF.id}.jpg`);
+      if (thumbEntry) {
+        const tb = await extractEntryCapped(thumbEntry, state, `thumbs/${oldF.id}.jpg`);
+        thumbKey = `projects/${newId}/thumbs/${oldF.id}.jpg`;
+        await putBlob(thumbKey, new Blob([tb.slice()], { type: 'image/jpeg' }));
+      }
+
+      frames.push({ ...oldF, blobKey, thumbKey, meta });
     }
-    const meta = parseImageMetadata(u8);
-    if (meta.format === 'unknown') {
-      throw new Error(`Frame ${oldF.name} is not a recognized image format.`);
+
+    const result = parsed.result;
+    if (result && result.runId && typeof result.runId === 'string' && isSafeZipPath(`runs/${result.runId}/tiles/x`)) {
+      const ext = tileExtension(result.tileFormat ?? 'png');
+      const prefix = `runs/${result.runId}/tiles/`;
+      const tileEntries = plan.files.filter((k) => k.name.startsWith(prefix));
+      for (const tk of tileEntries) {
+        const rel = tk.name.slice(prefix.length).replace(/\.(png|jpg|jpeg|webp)$/i, '');
+        if (!/^[0-9]+\/[0-9]+_[0-9]+$/.test(rel)) {
+          throw new Error(`Archive rejected: invalid tile path "${tk.name}".`);
+        }
+        const bytes = await extractEntryCapped(zip.file(tk.name)!, state, tk.name);
+        const mime = ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+        await putBlob(`projects/${newId}/runs/${result.runId}/tiles/${rel}`, new Blob([bytes.slice()], { type: mime }));
+      }
     }
 
-    const blobKey = `projects/${newId}/frames/${oldF.id}_${sanitizeFilename(oldF.name)}`;
-    await putBlob(blobKey, new Blob([u8.slice()], { type: meta.mime }));
+    const record: ProjectRecord = {
+      id: newId,
+      name: parsed.name,
+      description: typeof parsed.description === 'string' ? parsed.description : '',
+      category: parsed.category ?? 'custom',
+      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: result ? 'fused' : frames.some((f) => f.reg?.status === 'verified') ? 'registered' : 'draft',
+      frames,
+      coverage: parsed.coverage,
+      result,
+      edits: parsed.edits ?? {
+        rot90: 0,
+        flipH: false,
+        flipV: false,
+        angle: 0,
+        color: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+        overrides: [],
+      },
+      calibration: parsed.calibration,
+      measurements: Array.isArray(parsed.measurements) ? parsed.measurements : [],
+      referencePoints: Array.isArray(parsed.referencePoints) ? parsed.referencePoints : [],
+      settings: parsed.settings ?? defaultFusionSettings(),
+      storageBytes: 0,
+      planaritySuspect: parsed.planaritySuspect,
+    };
 
-    let thumbKey: string | undefined;
-    const thumbEntry = zip.file(`thumbs/${oldF.id}.jpg`);
-    if (thumbEntry) {
-      const tb = await thumbEntry.async('uint8array');
-      thumbKey = `projects/${newId}/thumbs/${oldF.id}.jpg`;
-      await putBlob(thumbKey, new Blob([tb.slice()], { type: 'image/jpeg' }));
-    }
-
-    frames.push({
-      ...oldF,
-      blobKey,
-      thumbKey,
-      meta,
-    });
+    return await saveProject(record);
+  } catch (err) {
+    // Never leave a half-imported project tree behind; the current project is untouched.
+    await deletePrefix(`projects/${newId}`).catch(() => undefined);
+    throw err;
   }
-
-  let result = parsed.result;
-  if (result && result.runId) {
-    const ext = tileExtension(result.tileFormat ?? 'png');
-    const prefix = `runs/${result.runId}/tiles/`;
-    const tileEntries = entryNames.filter((k) => k.startsWith(prefix) && !zip.files[k].dir);
-    for (const tk of tileEntries) {
-      const rel = tk.slice(prefix.length).replace(/\.(png|jpg|jpeg|webp)$/i, '');
-      const bytes = await zip.file(tk)!.async('uint8array');
-      const mime = ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-      await putBlob(`projects/${newId}/runs/${result.runId}/tiles/${rel}`, new Blob([bytes.slice()], { type: mime }));
-    }
-  }
-
-  const record: ProjectRecord = {
-    id: newId,
-    name: parsed.name,
-    description: parsed.description ?? '',
-    category: parsed.category ?? 'custom',
-    createdAt: parsed.createdAt ?? new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    status: result ? 'fused' : frames.some((f) => f.reg?.status === 'verified') ? 'registered' : 'draft',
-    frames,
-    coverage: parsed.coverage,
-    result,
-    edits: parsed.edits ?? {
-      rot90: 0,
-      flipH: false,
-      flipV: false,
-      angle: 0,
-      color: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-      overrides: [],
-    },
-    calibration: parsed.calibration,
-    measurements: parsed.measurements ?? [],
-    referencePoints: parsed.referencePoints ?? [],
-    settings: parsed.settings ?? defaultFusionSettings(),
-    storageBytes: 0,
-    planaritySuspect: parsed.planaritySuspect,
-  };
-
-  return saveProject(record);
 }
 
 export interface StandaloneGalleryOptions {
@@ -273,7 +500,34 @@ export interface StandaloneGalleryOptions {
   defaultTheme: 'dark' | 'light';
   includeMeasurements: boolean;
   includeSourceFrames?: boolean;
+  /** Re-encode raw source frames to baseline JPEG (drops EXIF/GPS). Off = byte-identical copy. */
+  stripExif?: boolean;
   onProgress?: (fraction: number, label: string) => void;
+}
+
+/**
+ * Re-encodes an image through a canvas, which drops all EXIF/ICC/GPS metadata.
+ * Used only for the optional "include raw sources" gallery package when the
+ * user explicitly asked to strip metadata. .dcap.zip backups always keep the
+ * original bytes untouched.
+ */
+async function stripMetadataBlob(src: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(src);
+  try {
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D unavailable for metadata stripping.');
+    ctx.drawImage(bmp, 0, 0);
+    const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.95));
+    c.width = 0;
+    c.height = 0;
+    if (!out) throw new Error('Failed to re-encode source frame without metadata.');
+    return out;
+  } finally {
+    bmp.close();
+  }
 }
 
 export async function exportStandaloneGalleryZip(
@@ -346,7 +600,13 @@ export async function exportStandaloneGalleryZip(
     for (const f of project.frames) {
       if (f.removed) continue;
       const b = await getBlob(f.blobKey);
-      if (b) zip.file(`source_frames/${sanitizeFilename(f.name)}`, b);
+      if (!b) continue;
+      if (opts.stripExif) {
+        // Lossy re-encode to strip EXIF/GPS; only when the user opted in.
+        zip.file(`source_frames/${sanitizeFilename(f.name)}`, await stripMetadataBlob(b));
+      } else {
+        zip.file(`source_frames/${sanitizeFilename(f.name)}`, b);
+      }
     }
   }
 

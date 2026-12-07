@@ -43,7 +43,8 @@ function readRational(b: Uint8Array, off: number, le: boolean): number | undefin
 
 function classifyIccBytes(icc: Uint8Array): 'sRGB' | 'Display P3' | 'Adobe RGB' | 'unknown' {
   let str = '';
-  for (let i = 0; i < Math.min(icc.length, 4096); i++) {
+  // Profile description tags can sit deep in the blob; scan a generous prefix.
+  for (let i = 0; i < Math.min(icc.length, 65536); i++) {
     const c = icc[i];
     if (c >= 32 && c <= 126) str += String.fromCharCode(c);
   }
@@ -51,6 +52,25 @@ function classifyIccBytes(icc: Uint8Array): 'sRGB' | 'Display P3' | 'Adobe RGB' 
   if (str.includes('Adobe RGB')) return 'Adobe RGB';
   if (str.includes('sRGB')) return 'sRGB';
   return 'unknown';
+}
+
+/** Scans the last `window` bytes of a buffer for the JPEG EOI marker (FF D9). */
+function jpegHasEoi(buf: Uint8Array, window = 65536): boolean {
+  const start = Math.max(0, buf.length - window);
+  for (let t = buf.length - 2; t >= start; t--) {
+    if (buf[t] === 0xff && buf[t + 1] === 0xd9) return true;
+  }
+  return false;
+}
+
+function pngHasIend(buf: Uint8Array): boolean {
+  const needle = [0x49, 0x45, 0x4e, 0x44]; // "IEND"
+  const start = Math.max(0, buf.length - 4096);
+  outer: for (let t = start; t <= buf.length - 4; t++) {
+    for (let k = 0; k < 4; k++) if (buf[t + k] !== needle[k]) continue outer;
+    return true;
+  }
+  return false;
 }
 
 function parseTiffExif(
@@ -128,7 +148,21 @@ function parseTiffExif(
   return { orientation, storedW, storedH, bitDepth };
 }
 
-export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-stream'): ImageMeta {
+export interface ParseMetadataOptions {
+  /**
+   * Optional tail bytes of the same file (e.g. the last 64 KB read via
+   * Blob.slice). Used only to confirm the file trailer (EOI/IEND) for large
+   * files whose header portion was parsed alone, so inspecting a 200 MB TIFF
+   * does not require buffering the whole file just to check truncation.
+   */
+  tail?: Uint8Array;
+}
+
+export function parseImageMetadata(
+  bytes: Uint8Array,
+  mime = 'application/octet-stream',
+  opts: ParseMetadataOptions = {}
+): ImageMeta {
   const exif: ExifTelemetry = {};
   const base: ImageMeta = {
     format: 'unknown',
@@ -155,9 +189,10 @@ export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-
     base.format = 'jpeg';
     base.mime = 'image/jpeg';
     const iccChunks: Uint8Array[] = [];
+    const iccSeq: Array<{ seq: number; total: number }> = [];
     let pos = 2;
     let foundEoi = false;
-    while (pos + 4 <= bytes.length) {
+    while (pos + 2 <= bytes.length) {
       if (bytes[pos] !== 0xff) {
         pos++;
         continue;
@@ -170,13 +205,10 @@ export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-
         break;
       }
       if (marker === 0xda) {
-        // Start of Scan: check tail for EOI marker FF D9
-        for (let t = Math.max(pos, bytes.length - 64); t < bytes.length - 1; t++) {
-          if (bytes[t] === 0xff && bytes[t + 1] === 0xd9) {
-            foundEoi = true;
-            break;
-          }
-        }
+        // Start of Scan: the trailer may sit beyond the parsed head buffer, so
+        // check the head's tail window first and then the separately-read file tail.
+        foundEoi = jpegHasEoi(bytes.subarray(pos));
+        if (!foundEoi && opts.tail) foundEoi = jpegHasEoi(opts.tail);
         break;
       }
       if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
@@ -198,13 +230,41 @@ export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-
         base.orientation = res.orientation;
       } else if (marker === 0xe2 && payloadLen > 14 && ascii(bytes, segStart, 11) === 'ICC_PROFILE') {
         base.hasIcc = true;
+        // APP2 ICC_PROFILE payload: "ICC_PROFILE\0" + seq(1) + total(1) + data
+        iccSeq.push({ seq: bytes[segStart + 12], total: bytes[segStart + 13] });
         iccChunks.push(bytes.subarray(segStart + 14, segStart + payloadLen));
       }
       pos += segLen;
     }
     base.truncated = base.truncated || !foundEoi;
     if (iccChunks.length > 0) {
-      base.colorSpace = classifyIccBytes(iccChunks[0]);
+      // Multi-segment ICC profiles must be reassembled in sequence order, and
+      // only when the sequence is complete (1..total, no gaps or duplicates).
+      const firstTotal = iccSeq[0]?.total ?? 0;
+      const complete =
+        iccSeq.length > 0 &&
+        firstTotal >= 1 &&
+        firstTotal <= 255 &&
+        iccSeq.length === firstTotal &&
+        iccSeq.every((s) => s.total === firstTotal) &&
+        new Set(iccSeq.map((s) => s.seq)).size === firstTotal &&
+        iccSeq.some((s) => s.seq === 1);
+      if (complete && firstTotal > 1) {
+        const ordered = [...iccSeq].sort((a, b) => a.seq - b.seq);
+        let off = 0;
+        const total = ordered.reduce((acc, s) => acc + iccChunks[iccSeq.indexOf(s)].length, 0);
+        const merged = new Uint8Array(Math.min(total, 8 * 1024 * 1024));
+        for (const s of ordered) {
+          const chunk = iccChunks[iccSeq.indexOf(s)];
+          const n = Math.min(chunk.length, merged.length - off);
+          merged.set(chunk.subarray(0, n), off);
+          off += n;
+          if (off >= merged.length) break;
+        }
+        base.colorSpace = classifyIccBytes(merged.subarray(0, off));
+      } else {
+        base.colorSpace = classifyIccBytes(iccChunks[0]);
+      }
     }
     const os = orientedSize(base.orientation, base.storedW, base.storedH);
     base.width = os.width;
@@ -235,6 +295,9 @@ export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-
         base.bitDepth = bytes[dataStart + 8] || 8;
       } else if (type === 'iCCP') {
         base.hasIcc = true;
+        // The iCCP chunk is zlib-compressed; without inflating we can only use
+        // the (spec-mandated, Latin-1) profile name. Classify from the name,
+        // not from arbitrary bytes, and let an explicit sRGB chunk win.
         const profName = ascii(bytes, dataStart, Math.min(80, len));
         base.colorSpace = classifyIccBytes(new TextEncoder().encode(profName));
       } else if (type === 'sRGB') {
@@ -249,6 +312,7 @@ export function parseImageMetadata(bytes: Uint8Array, mime = 'application/octet-
       pos = dataStart + len + 4;
     }
     base.truncated = base.truncated || !foundIend;
+    if (!foundIend && opts.tail) base.truncated = !pngHasIend(opts.tail);
     const os = orientedSize(base.orientation, base.storedW, base.storedH);
     base.width = os.width;
     base.height = os.height;

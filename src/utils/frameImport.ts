@@ -46,14 +46,34 @@ async function createThumbnailBlob(file: Blob, meta: ImageMeta, maxSide = 320): 
   }
 }
 
+// Header parsing never needs the whole file: 2 MB covers JPEG/PNG/WebP/TIFF
+// headers, EXIF and ICC segments for virtually all real files, and the trailer
+// check (EOI/IEND) only needs the last 64 KB read separately via Blob.slice.
+const HEADER_PROBE_BYTES = 2 * 1024 * 1024;
+const TAIL_PROBE_BYTES = 64 * 1024;
+
+/**
+ * Safe upper bound for images we are willing to fully decode in a browser tab.
+ * 100 MP RGBA = ~400 MB of pixel data; beyond this the worker decode would risk
+ * OOM, so the file is rejected up-front with a clear message.
+ */
+export const MAX_IMPORT_PIXELS = 100_000_000;
+
 export async function inspectImageFile(file: File): Promise<{
   meta: ImageMeta;
   errors: string[];
   warnings: string[];
 }> {
-  const buf = new Uint8Array(await file.slice(0, Math.min(file.size, 2 * 1024 * 1024)).arrayBuffer());
-  const fullTailCheck = file.size <= 2 * 1024 * 1024 ? buf : new Uint8Array(await file.arrayBuffer());
-  const meta = parseImageMetadata(fullTailCheck, file.type || 'application/octet-stream');
+  let meta: ImageMeta;
+  if (file.size <= HEADER_PROBE_BYTES) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    meta = parseImageMetadata(buf, file.type || 'application/octet-stream');
+  } else {
+    // Large file: read only the head and the tail — never the whole file.
+    const head = new Uint8Array(await file.slice(0, HEADER_PROBE_BYTES).arrayBuffer());
+    const tail = new Uint8Array(await file.slice(Math.max(0, file.size - TAIL_PROBE_BYTES)).arrayBuffer());
+    meta = parseImageMetadata(head, file.type || 'application/octet-stream', { tail });
+  }
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -73,10 +93,17 @@ export async function inspectImageFile(file: File): Promise<{
       errors.push(`"${file.name}" could not be decoded as an image.`);
     }
   }
+  if (meta.width > 0 && meta.height > 0 && meta.width * meta.height > MAX_IMPORT_PIXELS) {
+    errors.push(
+      `"${file.name}" is ${meta.width}×${meta.height} px, above the safe decode limit of ${Math.round(MAX_IMPORT_PIXELS / 1e6)} MP.`
+    );
+  }
   if (meta.truncated) {
     warnings.push(`"${file.name}" may be truncated or missing its file trailer.`);
   }
-  if (meta.colorSpace !== 'sRGB' && meta.colorSpace !== 'unknown') {
+  // Only warn for a *known* non-sRGB profile; an unclassifiable profile is not
+  // evidence of a problem and should not produce a scary warning.
+  if (meta.colorSpace === 'Display P3' || meta.colorSpace === 'Adobe RGB') {
     warnings.push(`"${file.name}" uses ${meta.colorSpace} ICC profile.`);
   }
   return { meta, errors, warnings };
