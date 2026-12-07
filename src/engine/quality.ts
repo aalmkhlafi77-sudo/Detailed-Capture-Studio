@@ -132,7 +132,7 @@ export function selectKth(arr: Float64Array, k: number): void {
   }
 }
 
-function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: number, noise: number): number[] {
+export function sigmaCells(gray: Float32Array, W: number, H: number, gw: number, gh: number, noise: number): number[] {
   const sp = 0.7;
   const s1 = 1.5;
   const ng0 = 0.72 * noise;
