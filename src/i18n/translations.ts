@@ -336,6 +336,13 @@ export const EN_DICT = {
   switchToAdvancedBtn: 'Switch to Advanced Studio',
   uncertainWarningNote: 'Uncertain alignment is never auto-approved. Align manually or inspect before accepting.',
   needsRecomputeTag: 'Needs Recompute',
+  templateComposerTitle: 'Template Composer',
+  templateComposerBadge: 'Template Composer',
+  captureComposerBadge: 'Detailed Capture',
+  importJsonProject: 'Import Template JSON',
+  selectProjectType: 'Choose Studio Engine',
+  chooseDetailedCapture: 'Detailed Capture Studio (OpenCV Wasm & Zoom)',
+  chooseTemplateComposer: 'Template & Catalog Composer (Layouts & Text)',
 };
 
 export const AR_DICT: Record<keyof typeof EN_DICT, string> = {
@@ -618,6 +625,13 @@ export const AR_DICT: Record<keyof typeof EN_DICT, string> = {
   switchToAdvancedBtn: 'التبديل إلى الاستوديو المتقدم',
   uncertainWarningNote: 'اللقطات غير المؤكدة لا تُعتمد تلقائياً؛ قم بالمحاذاة اليدوية أو المراجعة قبل الاعتماد.',
   needsRecomputeTag: 'يحتاج إعادة حساب',
+  templateComposerTitle: 'مصمم القوالب الاحترافي',
+  templateComposerBadge: 'مصمم القوالب',
+  captureComposerBadge: 'تصوير فائق التفاصيل',
+  importJsonProject: 'استيراد قالب JSON',
+  selectProjectType: 'اختر محرك الاستوديو',
+  chooseDetailedCapture: 'استوديو التصوير فائق التفاصيل (WASM ومحاذاة)',
+  chooseTemplateComposer: 'مصمم القوالب والكتالوجات (قوالب ونصوص)',
 };
 
 const REASON_MESSAGES: Record<string, { en: string; ar: string }> = {

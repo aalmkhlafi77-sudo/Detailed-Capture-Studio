@@ -1,0 +1,3830 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ماجيك ستوديو — مختبر القوالب | Magic Studio — Template Lab</title>
+  <style>
+    /* ==========================================================================
+       01. DESIGN TOKENS & THEME SYSTEM
+       ========================================================================== */
+    :root {
+      --bg-primary: #0d0a1a;
+      --bg-secondary: #15102b;
+      --bg-glass: rgba(25, 19, 48, 0.78);
+      --bg-glass-hover: rgba(36, 28, 68, 0.9);
+      --bg-input: rgba(13, 10, 26, 0.72);
+      --border-glass: rgba(255, 255, 255, 0.12);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --text-primary: #f8f7fc;
+      --text-secondary: #b4adc9;
+      --text-muted: #847ca0;
+      --accent-fire: #ff3b4e;
+      --accent-fire-hover: #ff5263;
+      --accent-gradient: linear-gradient(135deg, #8b5cf6 0%, #ec4899 50%, #ff5a5f 100%);
+      --accent-purple: #8b5cf6;
+      --accent-coral: #ff6b6b;
+      --status-ok: #10b981;
+      --status-warn: #f59e0b;
+      --status-err: #ef4444;
+      --shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.48);
+      --shadow-glow: 0 4px 20px rgba(255, 59, 78, 0.35);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --transition: 0.16s cubic-bezier(0.25, 0.8, 0.25, 1);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    [data-theme="light"] {
+      --bg-primary: #f3f1f9;
+      --bg-secondary: #ffffff;
+      --bg-glass: rgba(255, 255, 255, 0.88);
+      --bg-glass-hover: rgba(245, 242, 255, 0.96);
+      --bg-input: rgba(240, 237, 250, 0.92);
+      --border-glass: rgba(25, 19, 48, 0.13);
+      --border-strong: rgba(25, 19, 48, 0.26);
+      --text-primary: #17122b;
+      --text-secondary: #4e466b;
+      --text-muted: #7c7399;
+      --shadow-soft: 0 10px 28px rgba(23, 18, 43, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow-x: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif;
+      background-color: var(--bg-primary);
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(139, 92, 246, 0.16), transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(236, 72, 153, 0.14), transparent 45%);
+      color: var(--text-primary);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+      outline: none;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      transition: all var(--transition);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* ==========================================================================
+       02. LAYOUT & HEADER
+       ========================================================================== */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      padding-top: var(--safe-top);
+      padding-bottom: var(--safe-bottom);
+      overflow: hidden;
+    }
+
+    .topbar {
+      height: 58px;
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-glass);
+      z-index: 30;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      flex-shrink: 0;
+    }
+
+    .brand-sub {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: block;
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: var(--bg-input);
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--border-glass);
+    }
+
+    .step-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .step-btn.active {
+      background: var(--accent-gradient);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(236, 72, 153, 0.35);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .save-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-glass);
+      white-space: nowrap;
+    }
+
+    .save-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--status-ok);
+    }
+
+    .save-indicator.saving .save-dot { background: var(--status-warn); }
+    .save-indicator.unsaved .save-dot { background: var(--status-warn); }
+    .save-indicator.error .save-dot { background: var(--status-err); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-glass);
+      background: var(--bg-glass);
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-glass-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn-primary {
+      background: var(--accent-fire);
+      border-color: var(--accent-fire);
+      color: #fff;
+      box-shadow: var(--shadow-glow);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-fire-hover);
+    }
+
+    .btn-gradient {
+      background: var(--accent-gradient);
+      border: none;
+      color: #fff;
+    }
+
+    .btn-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: var(--radius-sm);
+    }
+
+    /* ==========================================================================
+       03. START / HOME SCREEN
+       ========================================================================== */
+    .home-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 16px 48px;
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .hero-card {
+      background: var(--bg-glass);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .hero-title {
+      font-size: 22px;
+      font-weight: 800;
+      background: var(--accent-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 6px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .section-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 22px 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .projects-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 14px;
+    }
+
+    .project-card {
+      background: var(--bg-glass);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transition: transform var(--transition);
+    }
+
+    .project-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent-purple);
+    }
+
+    /* ==========================================================================
+       04. WORKSPACE (3-COLUMN DESKTOP / RESPONSIVE MOBILE)
+       ========================================================================== */
+    .workspace {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      min-height: 0;
+    }
+
+    .panel {
+      width: 315px;
+      min-width: 315px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-inline-end: 1px solid var(--border-glass);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 20;
+    }
+
+    .panel.right {
+      border-inline-end: none;
+      border-inline-start: 1px solid var(--border-glass);
+      width: 340px;
+      min-width: 340px;
+    }
+
+    .panel-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-glass);
+      background: var(--bg-input);
+      flex-shrink: 0;
+    }
+
+    .panel-tab {
+      flex: 1;
+      padding: 10px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      border-bottom: 2px solid transparent;
+    }
+
+    .panel-tab.active {
+      color: var(--text-primary);
+      border-bottom-color: var(--accent-fire);
+      background: rgba(255, 59, 78, 0.1);
+    }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Center Stage */
+    .stage-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      padding: 20px;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+      background-size: 20px 20px;
+      min-width: 0;
+    }
+
+    .canvas-wrapper {
+      position: relative;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+      border-radius: 4px;
+      user-select: none;
+      touch-action: none;
+    }
+
+    #compositionCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 4px;
+    }
+
+    .editor-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: auto;
+    }
+
+    .slot-overlay {
+      position: absolute;
+      border: 1.5px dashed rgba(139, 92, 246, 0.72);
+      transition: border-color 0.15s, background 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+      cursor: pointer;
+    }
+
+    .slot-overlay:hover, .slot-overlay.selected {
+      border: 2px solid var(--accent-fire);
+      background: rgba(255, 59, 78, 0.05);
+      z-index: 8;
+    }
+
+    .slot-empty-cta {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(13, 10, 26, 0.72);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      pointer-events: none;
+      text-align: center;
+    }
+
+    .slot-toolbar {
+      position: absolute;
+      top: 6px;
+      inset-inline-end: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: rgba(13, 10, 26, 0.92);
+      padding: 5px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+      z-index: 15;
+      max-width: calc(100% - 12px);
+    }
+
+    .slot-tool-btn {
+      min-width: 30px;
+      height: 30px;
+      padding: 0 6px;
+      border-radius: 7px;
+      color: #fff;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .slot-tool-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .slot-tool-btn.danger:hover {
+      background: var(--accent-fire);
+    }
+
+    /* ==========================================================================
+       05. FORMS, CONTROLS & TEMPLATE CARDS
+       ========================================================================== */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .input, .select, .textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-glass);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 13px;
+    }
+
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--accent-purple);
+    }
+
+    .text-card-item {
+      background: var(--bg-input);
+      border: 1px solid var(--border-glass);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .text-card-item.selected {
+      border-color: var(--accent-fire);
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .row-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .ratio-pill {
+      padding: 7px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-glass);
+      background: var(--bg-input);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    .ratio-pill.active {
+      border-color: var(--accent-fire);
+      background: rgba(255, 59, 78, 0.18);
+      color: #fff;
+    }
+
+    .tpl-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .tpl-card {
+      background: var(--bg-input);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: start;
+      position: relative;
+    }
+
+    .tpl-card.active {
+      border-color: var(--accent-fire);
+      box-shadow: 0 0 0 1px var(--accent-fire);
+    }
+
+    .tpl-thumb {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 6px;
+      padding: 6px;
+    }
+
+    .tpl-name {
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .tpl-meta {
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       06. MODALS, ACTION SHEETS & FOOTER SIGNATURE
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 3, 12, 0.8);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      max-width: 540px;
+      width: 100%;
+      max-height: 90dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: var(--shadow-soft);
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+    }
+
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-glass);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .action-sheet-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .action-item {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-glass);
+      border: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      text-align: start;
+    }
+
+    .action-item:hover {
+      border-color: var(--accent-purple);
+      background: var(--bg-glass-hover);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: calc(92px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1d163b;
+      color: #fff;
+      border: 1px solid var(--accent-purple);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow-soft);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 200;
+      max-width: 92vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .signature-bar {
+      height: 28px;
+      min-height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-secondary);
+      border-top: 1px solid var(--border-glass);
+      font-size: 11px;
+      color: var(--text-secondary);
+      z-index: 25;
+      flex-shrink: 0;
+    }
+
+    .signature-bar a {
+      color: var(--text-primary);
+      text-decoration: none;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    .signature-bar a:hover {
+      color: var(--accent-coral);
+      text-decoration: underline;
+    }
+
+    /* ==========================================================================
+       07. MOBILE RESPONSIVE DRAWERS & COMPACT BAR (< 920px)
+       ========================================================================== */
+    .mobile-bottom-bar {
+      display: none;
+    }
+
+    .mobile-drawer-header {
+      display: none;
+    }
+
+    @media (max-width: 920px) {
+      .brand-sub {
+        display: none;
+      }
+
+      .stepper {
+        display: none !important;
+      }
+
+      .panel {
+        position: fixed;
+        top: 58px;
+        bottom: calc(82px + var(--safe-bottom));
+        left: 0;
+        right: 0;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        transform: translateY(115%);
+        transition: transform 0.22s ease;
+        border: none;
+        z-index: 28;
+      }
+
+      .panel.mobile-open {
+        transform: translateY(0);
+      }
+
+      .mobile-drawer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        background: var(--bg-secondary);
+        border-bottom: 1px solid var(--border-glass);
+        font-weight: 700;
+        font-size: 13px;
+      }
+
+      .stage-area {
+        padding: 12px;
+        padding-bottom: 16px;
+      }
+
+      .slot-tool-btn {
+        min-width: 36px;
+        height: 36px;
+        font-size: 15px;
+      }
+
+      .mobile-bottom-bar {
+        display: flex;
+        height: 54px;
+        min-height: 54px;
+        background: var(--bg-secondary);
+        border-top: 1px solid var(--border-glass);
+        z-index: 35;
+        flex-shrink: 0;
+      }
+
+      .mobile-nav-btn {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        gap: 2px;
+      }
+
+      .mobile-nav-btn.active {
+        color: var(--accent-fire);
+      }
+    }
+
+    @media (max-width: 440px) {
+      .topbar {
+        padding: 0 8px;
+        gap: 4px;
+      }
+      .brand span[data-i18n="appName"] {
+        font-size: 12.5px;
+        max-width: 115px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .btn {
+        padding: 6px 8px;
+        font-size: 11.5px;
+      }
+      .save-indicator span:last-child {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand" role="button" tabindex="0" onclick="UIController.showHome()">
+      <svg class="brand-logo" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="msGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#8B5CF6"/>
+            <stop offset="50%" stop-color="#EC4899"/>
+            <stop offset="100%" stop-color="#FF3B4E"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="36" height="36" rx="10" fill="url(#msGrad)"/>
+        <rect x="8" y="9" width="16" height="14" rx="3" stroke="#FFFFFF" stroke-width="2.2"/>
+        <path d="M16 17H29C30.6569 17 32 18.3431 32 20V28C32 29.6569 30.6569 31 29 31H18C16.3431 31 15 29.6569 15 28V23" stroke="#FFFFFF" stroke-width="2.2"/>
+        <circle cx="13" cy="14" r="1.8" fill="#FFFFFF"/>
+      </svg>
+      <div>
+        <span data-i18n="appName">ماجيك ستوديو — مختبر القوالب</span>
+        <span class="brand-sub">Magic Studio — Template Lab</span>
+      </div>
+    </div>
+
+    <nav class="stepper" id="workflowStepper" style="display:none;">
+      <button class="step-btn" data-step="ratio" onclick="UIController.goStep('ratio')">1. <span data-i18n="stepRatio">المقاس</span></button>
+      <button class="step-btn" data-step="template" onclick="UIController.goStep('template')">2. <span data-i18n="stepTemplate">القالب</span></button>
+      <button class="step-btn" data-step="content" onclick="UIController.goStep('content')">3. <span data-i18n="stepContent">المحتوى</span></button>
+      <button class="step-btn" data-step="style" onclick="UIController.goStep('style')">4. <span data-i18n="stepStyle">التنسيق</span></button>
+      <button class="step-btn" data-step="export" onclick="UIController.openExportModal()">5. <span data-i18n="stepExport">التصدير</span></button>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="save-indicator" id="saveStatusBadge" style="display:none;">
+        <span class="save-dot"></span>
+        <span id="saveStatusText">محفوظ</span>
+      </div>
+      <button class="btn btn-icon" id="btnUndo" style="display:none;" onclick="ProjectState.undo()" title="Undo (Ctrl+Z)" disabled>↶</button>
+      <button class="btn btn-icon" id="btnRedo" style="display:none;" onclick="ProjectState.redo()" title="Redo (Ctrl+Y)" disabled>↷</button>
+      <button class="btn" id="btnHomeNav" style="display:none;" onclick="UIController.showHome()" data-i18n="projectsBtn">المشاريع</button>
+      <button class="btn" id="btnSaveProject" style="display:none;" onclick="UIController.saveCurrentProject(true)" data-i18n="saveBtn">حفظ</button>
+      <button class="btn btn-primary" id="btnTopExport" style="display:none;" onclick="UIController.openExportModal()" data-i18n="exportBtn">تصدير</button>
+      <button class="btn btn-icon" onclick="Localization.toggleLang()" title="AR / EN" id="btnLangToggle">EN</button>
+      <button class="btn btn-icon" onclick="UIController.toggleTheme()" title="Theme" id="btnThemeToggle">☀️</button>
+    </div>
+  </header>
+
+  <!-- HOME / START VIEW -->
+  <main class="home-view" id="homeView">
+    <div class="hero-card">
+      <div>
+        <h1 class="hero-title" data-i18n="heroTitle">مختبر تصميم قوالب الصور والكتالوجات</h1>
+        <p style="color: var(--text-secondary); max-width: 620px;" data-i18n="heroSubtitle">
+          أنشئ كتالوجات المنتجات وعينات الأقمشة والسجاد بدقة عالية محلياً داخل المتصفح مع تحكم كامل في المقاسات والنصوص والتصدير.
+        </p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn btn-primary" onclick="UIController.startNewProject()" data-i18n="newCanvas">+ لوحة جديدة</button>
+        <button class="btn" onclick="document.getElementById('importJsonInput').click()" data-i18n="importProject">استيراد مشروع JSON</button>
+        <input type="file" id="importJsonInput" accept=".json,application/json" hidden onchange="UIController.handleImportProject(event)" />
+      </div>
+    </div>
+
+    <div class="section-title">
+      <span data-i18n="recentProjects">المشاريع المحفوظة محلياً</span>
+      <span style="font-size: 11px; color: var(--text-muted);" id="storageEnvNote">IndexedDB Local</span>
+    </div>
+    <div class="projects-grid" id="recentProjectsGrid"></div>
+
+    <div class="section-title" id="customTemplatesSectionTitle" style="display:none;">
+      <span data-i18n="customTemplatesTitle">القوالب المخصصة المحفوظة</span>
+    </div>
+    <div class="projects-grid" id="customTemplatesGrid" style="display:none;"></div>
+
+    <div class="section-title">
+      <span data-i18n="templateGallery">معرض القوالب الجاهزة (16 قالباً)</span>
+    </div>
+    <div class="projects-grid" id="homeTemplatesGrid"></div>
+  </main>
+
+  <!-- EDITOR WORKSPACE -->
+  <section class="workspace" id="editorWorkspace" style="display:none;">
+    <!-- LEFT PANEL: RATIOS & TEMPLATES -->
+    <aside class="panel left" id="leftPanel">
+      <div class="mobile-drawer-header">
+        <span data-i18n="mobTemplates">المقاس والقالب</span>
+        <button class="btn btn-primary" style="padding:4px 10px;" onclick="UIController.setMobileDrawer('canvas')">✓</button>
+      </div>
+      <div class="panel-tabs">
+        <button class="panel-tab active" data-ltab="ratios" onclick="UIController.switchLeftTab('ratios')" data-i18n="tabRatios">المقاسات</button>
+        <button class="panel-tab" data-ltab="templates" onclick="UIController.switchLeftTab('templates')" data-i18n="tabTemplates">القوالب</button>
+        <button class="panel-tab" data-ltab="custom" onclick="UIController.switchLeftTab('custom')" data-i18n="tabCustomGrid">تخصيص حر</button>
+      </div>
+      <div class="panel-body" id="leftPanelBody"></div>
+    </aside>
+
+    <!-- CENTER STAGE: CANVAS + OVERLAY -->
+    <main class="stage-area" id="stageArea" onclick="ProjectState.clearSelection()">
+      <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="compositionCanvas"></canvas>
+        <div class="editor-overlay" id="editorOverlay"></div>
+      </div>
+    </main>
+
+    <!-- RIGHT PANEL: TEXTS & DESIGN SETTINGS -->
+    <aside class="panel right" id="rightPanel">
+      <div class="mobile-drawer-header">
+        <span data-i18n="mobSettings">النص والتصميم</span>
+        <button class="btn btn-primary" style="padding:4px 10px;" onclick="UIController.setMobileDrawer('canvas')">✓</button>
+      </div>
+      <div class="panel-tabs">
+        <button class="panel-tab active" data-rtab="texts" onclick="UIController.switchRightTab('texts')" data-i18n="tabTexts">النصوص</button>
+        <button class="panel-tab" data-rtab="design" onclick="UIController.switchRightTab('design')" data-i18n="tabDesign">التصميم</button>
+        <button class="panel-tab" data-rtab="project" onclick="UIController.switchRightTab('project')" data-i18n="tabProject">المشروع</button>
+      </div>
+      <div class="panel-body" id="rightPanelBody"></div>
+    </aside>
+  </section>
+
+  <!-- MOBILE BOTTOM BAR -->
+  <nav class="mobile-bottom-bar" id="mobileBottomBar" style="display:none;">
+    <button class="mobile-nav-btn active" data-mview="canvas" onclick="UIController.setMobileDrawer('canvas')">
+      <span>🖼️</span><span data-i18n="mobCanvas">اللوحة</span>
+    </button>
+    <button class="mobile-nav-btn" data-mview="left" onclick="UIController.setMobileDrawer('left')">
+      <span>📐</span><span data-i18n="mobTemplates">المقاس والقالب</span>
+    </button>
+    <button class="mobile-nav-btn" data-mview="right" onclick="UIController.setMobileDrawer('right')">
+      <span>✍️</span><span data-i18n="mobSettings">النص والتصميم</span>
+    </button>
+    <button class="mobile-nav-btn" onclick="UIController.openExportModal()">
+      <span>⬇️</span><span data-i18n="mobExport">تصدير</span>
+    </button>
+  </nav>
+
+  <!-- DESIGNER SIGNATURE (NEVER INCLUDED IN EXPORTED CANVAS) -->
+  <footer class="signature-bar">
+    <a href="https://almkhlafi.carpetbazar.org/" target="_blank" rel="noopener noreferrer">
+      تصميم عبدالله المخلافي © 2026
+    </a>
+  </footer>
+</div>
+
+<!-- HIDDEN FILE INPUTS FOR SLOT UPLOAD & CAMERA -->
+<input type="file" id="slotGalleryInput" accept="image/*" hidden onchange="UIController.handleSlotFileSelected(event)" />
+<input type="file" id="slotCameraInput" accept="image/*" capture="environment" hidden onchange="UIController.handleSlotFileSelected(event)" />
+
+<!-- MODAL 1: SLOT SOURCE ACTION SHEET -->
+<div class="modal-backdrop" id="slotActionModal" onclick="if(event.target===this) UIController.closeModal('slotActionModal')">
+  <div class="modal-card" style="max-width: 390px;">
+    <div class="modal-header">
+      <span data-i18n="slotSourceTitle">إضافة صورة للخانة</span>
+      <button onclick="UIController.closeModal('slotActionModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="action-sheet-list">
+        <button class="action-item" onclick="UIController.triggerSlotCamera()">
+          <span>📷</span> <span data-i18n="actCamera">التقاط بالكاميرا</span>
+        </button>
+        <button class="action-item" onclick="UIController.triggerSlotGallery()">
+          <span>📁</span> <span data-i18n="actUpload">رفع من الجهاز</span>
+        </button>
+        <button class="action-item" onclick="UIController.openProjectAssetsPicker()">
+          <span>🗂️</span> <span data-i18n="actProjectMedia">اختيار صورة من المشروع الحالي</span>
+        </button>
+        <button class="action-item" style="justify-content:center; color: var(--text-secondary);" onclick="UIController.closeModal('slotActionModal')" data-i18n="cancel">
+          إلغاء
+        </button>
+      </div>
+      <div id="projectAssetsList" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: IMAGE CROP & TRANSFORM EDITOR (WITH TOUCH PINCH & DRAG) -->
+<div class="modal-backdrop" id="imageEditorModal" onclick="if(event.target===this) UIController.closeModal('imageEditorModal')">
+  <div class="modal-card" style="max-width: 560px;">
+    <div class="modal-header">
+      <span data-i18n="imgEditorTitle">تحرير الصورة داخل الإطار</span>
+      <button onclick="UIController.closeModal('imageEditorModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex; justify-content:center; background:#090712; padding:12px; border-radius:12px;">
+        <canvas id="slotEditPreviewCanvas" width="320" height="320" style="max-width:100%; border:1px solid var(--border-strong); touch-action:none; cursor:grab;"></canvas>
+      </div>
+      <div class="row-3">
+        <button class="btn" onclick="UIController.updateEditingTransform({fitMode:'cover'})" data-i18n="fitFill">Fill (ملء)</button>
+        <button class="btn" onclick="UIController.updateEditingTransform({fitMode:'contain'})" data-i18n="fitContain">Fit (احتواء)</button>
+        <button class="btn" onclick="UIController.resetEditingTransform()" data-i18n="reset">إعادة ضبط</button>
+      </div>
+      <div class="control-group">
+        <label class="control-label"><span data-i18n="zoomLabel">التكبير (Zoom)</span><span id="editZoomVal">100%</span></label>
+        <input type="range" id="editZoomRange" min="0.5" max="4" step="0.05" value="1" oninput="UIController.updateEditingTransform({zoom: parseFloat(this.value)})" />
+      </div>
+      <div class="row-2">
+        <div class="control-group">
+          <label class="control-label"><span data-i18n="panXLabel">إزاحة أفقية X</span><span id="editPanXVal">0%</span></label>
+          <input type="range" id="editPanXRange" min="-100" max="100" step="1" value="0" oninput="UIController.updateEditingTransform({panX: parseFloat(this.value)})" />
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span data-i18n="panYLabel">إزاحة رأسية Y</span><span id="editPanYVal">0%</span></label>
+          <input type="range" id="editPanYRange" min="-100" max="100" step="1" value="0" oninput="UIController.updateEditingTransform({panY: parseFloat(this.value)})" />
+        </div>
+      </div>
+      <div class="row-3">
+        <button class="btn" onclick="UIController.rotateEditingImage(90)">↻ 90°</button>
+        <button class="btn" onclick="UIController.toggleFlipEditingImage('flipX')">⇄ <span data-i18n="flipH">قلب أفقي</span></button>
+        <button class="btn" onclick="UIController.toggleFlipEditingImage('flipY')">⇅ <span data-i18n="flipV">قلب رأسي</span></button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="UIController.closeModal('imageEditorModal')" data-i18n="cancel">إلغاء</button>
+      <button class="btn btn-primary" onclick="UIController.commitEditingTransform()" data-i18n="apply">تطبيق وحفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: EXPORT ENGINE -->
+<div class="modal-backdrop" id="exportModal" onclick="if(event.target===this) UIController.closeModal('exportModal')">
+  <div class="modal-card" style="max-width: 560px;">
+    <div class="modal-header">
+      <span data-i18n="exportModalTitle">تصدير اللوحة النهائية</span>
+      <button onclick="UIController.closeModal('exportModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="row-2">
+        <div class="control-group">
+          <label class="control-label" data-i18n="exportFormat">الصيغة</label>
+          <select class="select" id="exportFormatSelect" onchange="UIController.syncExportPrefsAndRefresh()">
+            <option value="image/png">PNG (دقة عالية / شفافية)</option>
+            <option value="image/jpeg">JPEG (حجم أصغر)</option>
+            <option value="image/webp">WebP (حديث)</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="control-label" data-i18n="exportScale">مضاعف الدقة</label>
+          <select class="select" id="exportScaleSelect" onchange="UIController.syncExportPrefsAndRefresh()">
+            <option value="1">1× (الحجم الأساسي)</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2× (فائق الدقة)</option>
+            <option value="2.7777778">3000×3750 (طباعة / كتالوج)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-2">
+        <div class="control-group">
+          <label class="control-label"><span data-i18n="exportQuality">الجودة (JPEG/WebP)</span><span id="exportQualityVal">92%</span></label>
+          <input type="range" id="exportQualityRange" min="0.5" max="1" step="0.02" value="0.92" oninput="document.getElementById('exportQualityVal').textContent=Math.round(this.value*100)+'%'; UIController.syncExportPrefsAndRefresh()" />
+        </div>
+        <div class="control-group">
+          <label class="control-label" data-i18n="exportFilename">اسم الملف</label>
+          <input type="text" class="input" id="exportFilenameInput" value="magic-studio-template" oninput="ProjectState.updateExportSettings({filename: this.value}, true)" />
+        </div>
+      </div>
+      <div id="exportWarningBox" style="display:none; padding:10px; border-radius:8px; background:rgba(255,59,78,0.18); border:1px solid var(--accent-fire); font-size:12px;"></div>
+      <div style="text-align:center; background:#090712; padding:12px; border-radius:12px;">
+        <div style="font-size:11px; color:var(--text-secondary); margin-bottom:6px;" id="exportDimensionsInfo">1080 × 1350 px</div>
+        <img id="exportPreviewImg" alt="Export Preview" style="max-width:100%; max-height:270px; border-radius:6px; border:1px solid var(--border-strong);" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="UIController.closeModal('exportModal')" data-i18n="close">إغلاق</button>
+      <button class="btn btn-primary" onclick="CompositionExporter.downloadCurrentExport()" data-i18n="downloadNow">تنزيل الصورة الآن</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 4: SAVE AS CUSTOM TEMPLATE -->
+<div class="modal-backdrop" id="saveTemplateModal" onclick="if(event.target===this) UIController.closeModal('saveTemplateModal')">
+  <div class="modal-card" style="max-width: 400px;">
+    <div class="modal-header">
+      <span data-i18n="saveAsTemplateTitle">حفظ كتوزيع قالب مخصص</span>
+      <button onclick="UIController.closeModal('saveTemplateModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="control-group">
+        <label class="control-label" data-i18n="customTplName">اسم القالب الجديد</label>
+        <input type="text" class="input" id="customTplNameInput" placeholder="مثال: قالب كتالوج السجاد المعتمد" />
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
+        <input type="checkbox" id="customTplKeepText" checked />
+        <span data-i18n="keepTextFields">تضمين حقول النصوص الافتراضية (دون الصور)</span>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="UIController.closeModal('saveTemplateModal')" data-i18n="cancel">إلغاء</button>
+      <button class="btn btn-primary" onclick="UIController.confirmSaveCustomTemplate()" data-i18n="saveBtn">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toastBox"></div>
+
+<script>
+/**
+ * ============================================================================
+ * MAGIC STUDIO — TEMPLATE LAB (STAGE 2: HARDENED PRODUCTION ARCHITECTURE)
+ * ============================================================================
+ */
+
+/* ============================================================================
+   MODULE 1: Localization (AR RTL / EN LTR)
+   ============================================================================ */
+const Localization = (() => {
+  let lang = localStorage.getItem('ms_tpl_lang') || 'ar';
+
+  const dict = {
+    ar: {
+      appName: 'ماجيك ستوديو — مختبر القوالب',
+      stepRatio: 'المقاس',
+      stepTemplate: 'القالب',
+      stepContent: 'المحتوى',
+      stepStyle: 'التنسيق',
+      stepExport: 'التصدير',
+      projectsBtn: 'المشاريع',
+      saveBtn: 'حفظ',
+      exportBtn: 'تصدير',
+      heroTitle: 'مختبر تصميم قوالب الصور والكتالوجات',
+      heroSubtitle: 'أنشئ كتالوجات المنتجات وعينات الأقمشة والسجاد بدقة عالية محلياً داخل المتصفح مع تحكم كامل في المقاسات والنصوص والتصدير.',
+      newCanvas: '+ لوحة جديدة',
+      importProject: 'استيراد مشروع JSON',
+      recentProjects: 'المشاريع المحفوظة محلياً',
+      customTemplatesTitle: 'القوالب المخصصة المحفوظة',
+      templateGallery: 'معرض القوالب الجاهزة (16 قالباً)',
+      tabRatios: 'المقاسات',
+      tabTemplates: 'القوالب',
+      tabCustomGrid: 'تخصيص حر',
+      tabTexts: 'النصوص',
+      tabDesign: 'التصميم',
+      tabProject: 'المشروع',
+      mobCanvas: 'اللوحة',
+      mobTemplates: 'المقاس والقالب',
+      mobSettings: 'النص والتصميم',
+      mobExport: 'تصدير',
+      slotSourceTitle: 'إضافة صورة للخانة',
+      actCamera: 'التقاط بالكاميرا',
+      actUpload: 'رفع من الجهاز',
+      actProjectMedia: 'اختيار صورة من المشروع الحالي',
+      cancel: 'إلغاء',
+      imgEditorTitle: 'تحرير الصورة داخل الإطار',
+      fitFill: 'Fill (ملء)',
+      fitContain: 'Fit (احتواء)',
+      reset: 'إعادة ضبط',
+      zoomLabel: 'التكبير (Zoom)',
+      panXLabel: 'إزاحة أفقية X',
+      panYLabel: 'إزاحة رأسية Y',
+      flipH: 'قلب أفقي',
+      flipV: 'قلب رأسي',
+      apply: 'تطبيق وحفظ',
+      exportModalTitle: 'تصدير اللوحة النهائية',
+      exportFormat: 'الصيغة',
+      exportScale: 'مضاعف الدقة',
+      exportQuality: 'الجودة (JPEG/WebP)',
+      exportFilename: 'اسم الملف',
+      close: 'إغلاق',
+      downloadNow: 'تنزيل الصورة الآن',
+      addPhoto: 'أضف صورة',
+      noProjects: 'لا توجد مشاريع محفوظة بعد. ابدأ بإنشاء لوحة جديدة.',
+      useTemplate: 'استخدام القالب',
+      openProject: 'فتح',
+      duplicate: 'نسخ',
+      savedSuccess: 'تم حفظ المشروع والتحقق من الصور بنجاح',
+      customWidth: 'العرض (px)',
+      customHeight: 'الارتفاع (px)',
+      applyCustomSize: 'تطبيق المقاس المخصص',
+      catSquare: 'مربع',
+      catPortrait: 'عمودي',
+      catLandscape: 'أفقي',
+      catQuick: 'مقاسات الاستخدام السريع',
+      groupA: 'المجموعة A — الصورة الرئيسية والتفاصيل',
+      groupB: 'المجموعة B — منتجات مع وصف',
+      groupC: 'المجموعة C — العينات والشبكات',
+      statusSaved: 'محفوظ',
+      statusSaving: 'جارٍ الحفظ...',
+      statusUnsaved: 'غير محفوظ',
+      statusError: 'فشل الحفظ',
+      saveAsTemplateTitle: 'حفظ كتوزيع قالب مخصص',
+      customTplName: 'اسم القالب الجديد',
+      keepTextFields: 'تضمين حقول النصوص الافتراضية (دون الصور)'
+    },
+    en: {
+      appName: 'Magic Studio — Template Lab',
+      stepRatio: 'Ratio',
+      stepTemplate: 'Template',
+      stepContent: 'Content',
+      stepStyle: 'Style',
+      stepExport: 'Export',
+      projectsBtn: 'Projects',
+      saveBtn: 'Save',
+      exportBtn: 'Export',
+      heroTitle: 'Visual Template & Catalog Composer',
+      heroSubtitle: 'Compose high-resolution product catalogs and material swatch grids locally in your browser with full aspect ratio, text, and export control.',
+      newCanvas: '+ New Canvas',
+      importProject: 'Import JSON Project',
+      recentProjects: 'Saved Local Projects',
+      customTemplatesTitle: 'Saved Custom Templates',
+      templateGallery: 'Preset Templates Gallery (16 Templates)',
+      tabRatios: 'Ratios',
+      tabTemplates: 'Templates',
+      tabCustomGrid: 'Custom Grid',
+      tabTexts: 'Texts',
+      tabDesign: 'Design',
+      tabProject: 'Project',
+      mobCanvas: 'Canvas',
+      mobTemplates: 'Ratio & Template',
+      mobSettings: 'Text & Design',
+      mobExport: 'Export',
+      slotSourceTitle: 'Add Image to Slot',
+      actCamera: 'Capture with Camera',
+      actUpload: 'Upload from Device',
+      actProjectMedia: 'Choose from Current Project Images',
+      cancel: 'Cancel',
+      imgEditorTitle: 'Edit Image Inside Frame',
+      fitFill: 'Fill',
+      fitContain: 'Fit',
+      reset: 'Reset',
+      zoomLabel: 'Zoom',
+      panXLabel: 'Horizontal Pan X',
+      panYLabel: 'Vertical Pan Y',
+      flipH: 'Flip Horizontal',
+      flipV: 'Flip Vertical',
+      apply: 'Apply & Save',
+      exportModalTitle: 'Export Final Composition',
+      exportFormat: 'Format',
+      exportScale: 'Resolution Scale',
+      exportQuality: 'Quality (JPEG/WebP)',
+      exportFilename: 'File Name',
+      close: 'Close',
+      downloadNow: 'Download Image Now',
+      addPhoto: 'Add Photo',
+      noProjects: 'No saved projects yet. Click New Canvas to start.',
+      useTemplate: 'Use Template',
+      openProject: 'Open',
+      duplicate: 'Duplicate',
+      savedSuccess: 'Project and assets saved and verified',
+      customWidth: 'Width (px)',
+      customHeight: 'Height (px)',
+      applyCustomSize: 'Apply Custom Size',
+      catSquare: 'Square',
+      catPortrait: 'Portrait',
+      catLandscape: 'Landscape',
+      catQuick: 'Quick Presets',
+      groupA: 'Group A — Hero & Detail Thumbnails',
+      groupB: 'Group B — Products with Description',
+      groupC: 'Group C — Swatches & Grids',
+      statusSaved: 'Saved',
+      statusSaving: 'Saving...',
+      statusUnsaved: 'Unsaved',
+      statusError: 'Save Failed',
+      saveAsTemplateTitle: 'Save as Custom Template',
+      customTplName: 'New Template Name',
+      keepTextFields: 'Include default text fields (without images)'
+    }
+  };
+
+  function t(key) {
+    return (dict[lang] && dict[lang][key]) || dict.ar[key] || key;
+  }
+
+  function getLang() {
+    return lang;
+  }
+
+  function applyDirection() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    const toggleBtn = document.getElementById('btnLangToggle');
+    if (toggleBtn) toggleBtn.textContent = lang === 'ar' ? 'EN' : 'عربي';
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.getAttribute('data-i18n');
+      if (k) el.textContent = t(k);
+    });
+  }
+
+  function toggleLang() {
+    lang = lang === 'ar' ? 'en' : 'ar';
+    localStorage.setItem('ms_tpl_lang', lang);
+    applyDirection();
+    UIController.refreshAllViews(true);
+  }
+
+  return { t, getLang, toggleLang, applyDirection };
+})();
+
+/* ============================================================================
+   MODULE 2: TemplateSchema (JSDoc Types & Defaults)
+   ============================================================================ */
+/**
+ * @typedef {Object} RelativeRect
+ * @property {number} x
+ * @property {number} y
+ * @property {number} w
+ * @property {number} h
+ */
+
+/**
+ * @typedef {Object} ImageTransformState
+ * @property {'cover'|'contain'} fitMode
+ * @property {number} zoom
+ * @property {number} panX
+ * @property {number} panY
+ * @property {number} rotation
+ * @property {boolean} flipX
+ * @property {boolean} flipY
+ */
+
+const TemplateSchema = {
+  SCHEMA_VERSION: 1,
+  MAX_IMPORT_BYTES: 35 * 1024 * 1024, // 35 MB safety cap
+  DEFAULT_TRANSFORM: () => ({
+    fitMode: 'cover',
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    rotation: 0,
+    flipX: false,
+    flipY: false
+  }),
+  DEFAULT_LAYOUT_SETTINGS: () => ({
+    margin: 0.035,
+    gap: 0.018,
+    borderRadius: 12,
+    borderWidth: 0,
+    borderColor: '#ffffff',
+    shadowBlur: 0,
+    emptySlotMode: 'transparent', // 'transparent' (ignore in export) | 'framed' (keep styled frame)
+    emptySlotColor: 'rgba(139, 92, 246, 0.12)',
+    emptySlotBorderColor: 'rgba(139, 92, 246, 0.45)',
+    bgType: 'solid', // 'solid' | 'gradient' | 'transparent'
+    bgColor: '#ffffff',
+    bgGradientEnd: '#f1ecf9',
+    textCardBg: 'rgba(245, 243, 252, 0.92)'
+  }),
+  DEFAULT_EXPORT_SETTINGS: () => ({
+    mimeType: 'image/png',
+    scale: 1,
+    quality: 0.92,
+    filename: 'magic-studio-template'
+  }),
+  RATIO_PRESETS: [
+    { group: 'catSquare', items: [{ id: '1:1', label: '1:1', w: 1080, h: 1080 }] },
+    {
+      group: 'catPortrait',
+      items: [
+        { id: '2:3', label: '2:3', w: 1000, h: 1500 },
+        { id: '3:4', label: '3:4', w: 1080, h: 1440 },
+        { id: '3:5', label: '3:5', w: 1080, h: 1800 },
+        { id: '4:5', label: '4:5', w: 1080, h: 1350 }
+      ]
+    },
+    {
+      group: 'catLandscape',
+      items: [
+        { id: '3:2', label: '3:2', w: 1500, h: 1000 },
+        { id: '4:3', label: '4:3', w: 1440, h: 1080 },
+        { id: '5:3', label: '5:3', w: 1500, h: 900 },
+        { id: '5:4', label: '5:4', w: 1350, h: 1080 },
+        { id: '16:9', label: '16:9', w: 1920, h: 1080 },
+        { id: '16:10', label: '16:10', w: 1600, h: 1000 }
+      ]
+    },
+    {
+      group: 'catQuick',
+      items: [
+        { id: '1080x1080', label: '1080×1080', w: 1080, h: 1080 },
+        { id: '1080x1350', label: '1080×1350', w: 1080, h: 1350 },
+        { id: '1080x1920', label: '1080×1920', w: 1080, h: 1920 },
+        { id: '1920x1080', label: '1920×1080', w: 1920, h: 1080 },
+        { id: '1600x1200', label: '1600×1200', w: 1600, h: 1200 },
+        { id: '2048x2048', label: '2048×2048', w: 2048, h: 2048 }
+      ]
+    }
+  ]
+};
+
+/* ============================================================================
+   MODULE 3: TemplateRegistry (16 Presets + Custom Templates + Dynamic Engine)
+   ============================================================================ */
+const TemplateRegistry = (() => {
+  function makeText(id, fieldType, labelAr, labelEn, text, rect, opts = {}) {
+    return {
+      id,
+      fieldType,
+      labelAr,
+      labelEn,
+      text,
+      rect,
+      fontSize: opts.fontSize || 28,
+      color: opts.color || '#17122b',
+      bgColor: opts.bgColor || 'transparent',
+      padding: opts.padding || 8,
+      fontWeight: opts.fontWeight || 'bold',
+      align: opts.align || 'right',
+      visible: true
+    };
+  }
+
+  function generateLayout(config) {
+    const {
+      hasHero = true,
+      heroRatio = null,
+      thumbCount = 0,
+      thumbPos = 'bottom',
+      hasDesc = false,
+      hasCaptions = false,
+      cols = 3,
+      rows = 3,
+      isGridOnly = false,
+      textFields = []
+    } = config;
+
+    const slots = [];
+    const texts = [];
+    let slotIdx = 1;
+
+    if (isGridOnly) {
+      const cellW = 1 / cols;
+      const cellH = 1 / rows;
+      const captionH = hasCaptions ? cellH * 0.22 : 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const sId = `slot_${slotIdx}`;
+          slots.push({
+            slotId: sId,
+            role: 'swatch',
+            rect: { x: c * cellW, y: r * cellH, w: cellW, h: cellH - captionH }
+          });
+          if (hasCaptions) {
+            texts.push(makeText(
+              `txt_cap_${slotIdx}`,
+              'code',
+              `عينة #${slotIdx}`,
+              `Sample #${slotIdx}`,
+              `CODE-${100 + slotIdx}`,
+              { x: c * cellW, y: r * cellH + (cellH - captionH), w: cellW, h: captionH },
+              { fontSize: 18, align: 'center', bgColor: 'rgba(243,241,249,0.9)', padding: 4 }
+            ));
+          }
+          slotIdx++;
+        }
+      }
+      return { slots, texts };
+    }
+
+    const descH = hasDesc ? 0.20 : 0;
+    const contentH = 1 - descH;
+
+    if (!hasHero || thumbCount === 0) {
+      if (hasHero) {
+        slots.push({ slotId: 'slot_hero', role: 'hero', rect: { x: 0, y: 0, w: 1, h: contentH } });
+      } else if (thumbCount > 0) {
+        const gCols = Math.ceil(Math.sqrt(thumbCount));
+        const gRows = Math.ceil(thumbCount / gCols);
+        for (let i = 0; i < thumbCount; i++) {
+          const r = Math.floor(i / gCols);
+          const c = i % gCols;
+          slots.push({
+            slotId: `slot_${i + 1}`,
+            role: 'thumb',
+            rect: { x: c / gCols, y: (r / gRows) * contentH, w: 1 / gCols, h: contentH / gRows }
+          });
+        }
+      }
+    } else if (thumbPos === 'bottom') {
+      const effectiveHeroRatio = heroRatio || (thumbCount > 4 ? 0.64 : 0.72);
+      const heroH = contentH * effectiveHeroRatio;
+      const stripH = contentH - heroH;
+      slots.push({ slotId: 'slot_hero', role: 'hero', rect: { x: 0, y: 0, w: 1, h: heroH } });
+      const tW = 1 / thumbCount;
+      for (let i = 0; i < thumbCount; i++) {
+        slots.push({
+          slotId: `slot_${i + 1}`,
+          role: 'thumb',
+          rect: { x: i * tW, y: heroH, w: tW, h: stripH }
+        });
+      }
+    } else if (thumbPos === 'side') {
+      const heroW = heroRatio || 0.70;
+      const sideW = 1 - heroW;
+      slots.push({ slotId: 'slot_hero', role: 'hero', rect: { x: 0, y: 0, w: heroW, h: contentH } });
+      const tH = contentH / thumbCount;
+      for (let i = 0; i < thumbCount; i++) {
+        slots.push({
+          slotId: `slot_${i + 1}`,
+          role: 'thumb',
+          rect: { x: heroW, y: i * tH, w: sideW, h: tH }
+        });
+      }
+    } else if (thumbPos === 'both') {
+      const sideCount = Math.ceil(thumbCount / 2);
+      const botCount = Math.floor(thumbCount / 2);
+      const heroW = heroRatio || 0.72;
+      const heroH = contentH * (heroRatio || 0.72);
+      slots.push({ slotId: 'slot_hero', role: 'hero', rect: { x: 0, y: 0, w: heroW, h: heroH } });
+      const sH = heroH / Math.max(1, sideCount);
+      for (let i = 0; i < sideCount; i++) {
+        slots.push({
+          slotId: `slot_side_${i + 1}`,
+          role: 'thumb',
+          rect: { x: heroW, y: i * sH, w: 1 - heroW, h: sH }
+        });
+      }
+      const bW = 1 / Math.max(1, botCount);
+      for (let j = 0; j < botCount; j++) {
+        slots.push({
+          slotId: `slot_bot_${j + 1}`,
+          role: 'thumb',
+          rect: { x: j * bW, y: heroH, w: bW, h: contentH - heroH }
+        });
+      }
+    }
+
+    if (hasDesc) {
+      const fields = textFields.length ? textFields : [
+        { type: 'title', ar: 'اسم المنتج', en: 'Product Title', def: 'سجادة فاخرة — موديل ملكي', size: 32, weight: 'bold' },
+        { type: 'description', ar: 'الوصف', en: 'Description', def: 'نسيج عالي الكثافة مقاوم للبقع مع تشطيب يدوي متقن', size: 20, weight: 'normal' }
+      ];
+      const fH = descH / fields.length;
+      fields.forEach((f, idx) => {
+        texts.push(makeText(
+          `txt_${f.type}_${idx}`,
+          f.type,
+          f.ar,
+          f.en,
+          f.def,
+          { x: 0, y: contentH + idx * fH, w: 1, h: fH },
+          { fontSize: f.size || 24, fontWeight: f.weight || 'normal', bgColor: 'rgba(244,242,250,0.95)', align: 'right' }
+        ));
+      });
+    }
+
+    return { slots, texts };
+  }
+
+  const presets = [
+    { id: 'T01', group: 'groupA', nameAr: 'صورة رئيسية واحدة', nameEn: 'Single Hero Image', ratio: '4:5', cfg: { hasHero: true, thumbCount: 0 } },
+    { id: 'T02', group: 'groupA', nameAr: 'رئيسية + صورتان سفليتان', nameEn: 'Hero + 2 Bottom Thumbs', ratio: '4:5', cfg: { hasHero: true, thumbCount: 2, thumbPos: 'bottom' } },
+    { id: 'T03', group: 'groupA', nameAr: 'رئيسية + 3 صور سفلية', nameEn: 'Hero + 3 Bottom Thumbs', ratio: '4:5', cfg: { hasHero: true, thumbCount: 3, thumbPos: 'bottom' } },
+    { id: 'T04', group: 'groupA', nameAr: 'رئيسية + 4 صور سفلية', nameEn: 'Hero + 4 Bottom Thumbs', ratio: '4:5', cfg: { hasHero: true, thumbCount: 4, thumbPos: 'bottom' } },
+    { id: 'T05', group: 'groupA', nameAr: 'رئيسية + 6 صور سفلية', nameEn: 'Hero + 6 Bottom Thumbs', ratio: '3:4', cfg: { hasHero: true, thumbCount: 6, thumbPos: 'bottom' } },
+    { id: 'T06', group: 'groupA', nameAr: 'رئيسية + 3 صور جانبية', nameEn: 'Hero + 3 Side Thumbs', ratio: '4:3', cfg: { hasHero: true, thumbCount: 3, thumbPos: 'side' } },
+    { id: 'T07', group: 'groupA', nameAr: 'رئيسية + 4 صور جانبية', nameEn: 'Hero + 4 Side Thumbs', ratio: '16:10', cfg: { hasHero: true, thumbCount: 4, thumbPos: 'side' } },
+    { id: 'T08', group: 'groupA', nameAr: 'رئيسية + صور جانبية وسفلية', nameEn: 'Hero + Side & Bottom Thumbs', ratio: '1:1', cfg: { hasHero: true, thumbCount: 5, thumbPos: 'both' } },
+
+    {
+      id: 'T09', group: 'groupB', nameAr: 'رئيسية + 3 مصغرات + اسم المنتج', nameEn: 'Hero + 3 Thumbs + Product Name', ratio: '4:5',
+      cfg: {
+        hasHero: true, thumbCount: 3, thumbPos: 'bottom', hasDesc: true,
+        textFields: [{ type: 'title', ar: 'اسم المنتج', en: 'Product Name', def: 'اسم المنتج الفاخر', size: 34, weight: 'bold' }]
+      }
+    },
+    {
+      id: 'T10', group: 'groupB', nameAr: 'رئيسية + 4 مصغرات + وصف وكود', nameEn: 'Hero + 4 Thumbs + Info & Code', ratio: '4:5',
+      cfg: {
+        hasHero: true, thumbCount: 4, thumbPos: 'bottom', hasDesc: true,
+        textFields: [
+          { type: 'title', ar: 'اسم المنتج', en: 'Product Name', def: 'مجموعة السجاد الملكي — شفق 16', size: 30, weight: 'bold' },
+          { type: 'description', ar: 'الوصف', en: 'Description', def: 'خامة تركية فاخرة • سماكة 12 ملم • ضمان 5 سنوات', size: 19, weight: 'normal' },
+          { type: 'code', ar: 'كود المنتج', en: 'Product Code', def: 'SKU: MS-2026-88', size: 18, weight: 'bold' }
+        ]
+      }
+    },
+    {
+      id: 'T11', group: 'groupB', nameAr: 'رئيسية + جانبية + بطاقة معلومات', nameEn: 'Hero + Side Thumbs + Info Card', ratio: '3:4',
+      cfg: {
+        hasHero: true, thumbCount: 3, thumbPos: 'side', hasDesc: true,
+        textFields: [
+          { type: 'title', ar: 'اسم المنتج', en: 'Product Name', def: 'باركيه أوروبي مقاوم للماء', size: 30, weight: 'bold' },
+          { type: 'price', ar: 'السعر والمقاس', en: 'Price & Size', def: 'المقاس: 200×300 سم | السعر: 490 ر.س', size: 22, weight: 'bold' }
+        ]
+      }
+    },
+    {
+      id: 'T12', group: 'groupB', nameAr: 'رئيسية كبيرة + شريط تفاصيل سفلي', nameEn: 'Large Hero + Bottom Details Bar', ratio: '4:5',
+      cfg: {
+        hasHero: true, thumbCount: 0, hasDesc: true,
+        textFields: [
+          { type: 'title', ar: 'العنوان', en: 'Headline', def: 'تشكيلة الموسم الجديد 2026', size: 34, weight: 'bold' },
+          { type: 'description', ar: 'الوصف', en: 'Description', def: 'تصميم عصري يناسب المجالس والصالات الواسعة بألوان متناغمة', size: 20, weight: 'normal' }
+        ]
+      }
+    },
+
+    { id: 'T13', group: 'groupC', nameAr: 'شبكة 2×2 (أربع عينات)', nameEn: '2×2 Grid (4 Swatches)', ratio: '1:1', cfg: { isGridOnly: true, cols: 2, rows: 2, hasCaptions: false } },
+    { id: 'T14', group: 'groupC', nameAr: 'شبكة 3×3 (تسع عينات)', nameEn: '3×3 Grid (9 Swatches)', ratio: '1:1', cfg: { isGridOnly: true, cols: 3, rows: 3, hasCaptions: false } },
+    { id: 'T15', group: 'groupC', nameAr: 'شبكة 4×3 (اثنتا عشرة عينة)', nameEn: '4×3 Grid (12 Swatches)', ratio: '4:3', cfg: { isGridOnly: true, cols: 4, rows: 3, hasCaptions: false } },
+    { id: 'T16', group: 'groupC', nameAr: 'شبكة عينات مع أسماء وأكواد', nameEn: 'Labeled Swatches Grid (3×3)', ratio: '4:5', cfg: { isGridOnly: true, cols: 3, rows: 3, hasCaptions: true } }
+  ];
+
+  function getAll() {
+    return presets.map(p => {
+      const built = generateLayout(p.cfg);
+      return {
+        ...p,
+        slotCount: built.slots.length,
+        textCount: built.texts.length,
+        build: () => generateLayout(p.cfg)
+      };
+    });
+  }
+
+  function getById(id) {
+    const found = presets.find(p => p.id === id) || presets[0];
+    return {
+      ...found,
+      build: () => generateLayout(found.cfg)
+    };
+  }
+
+  function renderThumbnailSVGFromLayout(slots, texts) {
+    const rects = slots.map(s =>
+      `<rect x="${(s.rect.x * 92 + 4).toFixed(1)}" y="${(s.rect.y * 92 + 4).toFixed(1)}" width="${Math.max(2, s.rect.w * 92 - 2).toFixed(1)}" height="${Math.max(2, s.rect.h * 92 - 2).toFixed(1)}" rx="2" fill="rgba(139,92,246,0.32)" stroke="#a78bfa" stroke-width="1"/>`
+    ).join('');
+    const tRects = (texts || []).map(t =>
+      `<rect x="${(t.rect.x * 92 + 4).toFixed(1)}" y="${(t.rect.y * 92 + 4).toFixed(1)}" width="${Math.max(2, t.rect.w * 92 - 2).toFixed(1)}" height="${Math.max(2, t.rect.h * 92 - 2).toFixed(1)}" rx="1.5" fill="rgba(255,59,78,0.35)"/>`
+    ).join('');
+    return `<svg viewBox="0 0 100 100" width="100%" height="100%">${rects}${tRects}</svg>`;
+  }
+
+  function renderThumbnailSVG(tpl) {
+    const { slots, texts } = tpl.build();
+    return renderThumbnailSVGFromLayout(slots, texts);
+  }
+
+  return { getAll, getById, generateLayout, renderThumbnailSVG, renderThumbnailSVGFromLayout };
+})();
+
+/* ============================================================================
+   MODULE 4: ImageTransform (Non-Destructive Crop, Zoom, Pan, Rotate, Flip)
+   ============================================================================ */
+const ImageTransform = (() => {
+  function drawTransformedImage(ctx, img, destX, destY, destW, destH, transform) {
+    if (!img || !img.complete || img.naturalWidth === 0) return;
+    const t = { ...TemplateSchema.DEFAULT_TRANSFORM(), ...(transform || {}) };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(destX, destY, destW, destH);
+    ctx.clip();
+
+    const cx = destX + destW / 2;
+    const cy = destY + destH / 2;
+    ctx.translate(cx, cy);
+
+    const rad = (t.rotation * Math.PI) / 180;
+    ctx.rotate(rad);
+    ctx.scale(t.flipX ? -1 : 1, t.flipY ? -1 : 1);
+
+    const isSwapped = t.rotation % 180 !== 0;
+    const targetW = isSwapped ? destH : destW;
+    const targetH = isSwapped ? destW : destH;
+
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const boxAspect = targetW / targetH;
+
+    let drawW, drawH;
+    if (t.fitMode === 'contain') {
+      if (imgAspect > boxAspect) {
+        drawW = targetW;
+        drawH = targetW / imgAspect;
+      } else {
+        drawH = targetH;
+        drawW = targetH * imgAspect;
+      }
+    } else {
+      if (imgAspect > boxAspect) {
+        drawH = targetH;
+        drawW = targetH * imgAspect;
+      } else {
+        drawW = targetW;
+        drawH = targetW / imgAspect;
+      }
+    }
+
+    drawW *= t.zoom;
+    drawH *= t.zoom;
+
+    const offsetX = (t.panX / 100) * targetW;
+    const offsetY = (t.panY / 100) * targetH;
+
+    ctx.drawImage(img, -drawW / 2 + offsetX, -drawH / 2 + offsetY, drawW, drawH);
+    ctx.restore();
+  }
+
+  return { drawTransformedImage };
+})();
+
+/* ============================================================================
+   MODULE 5: ImageSlotManager (Project-Scoped Asset Pool & Isolation)
+   ============================================================================ */
+const ImageSlotManager = (() => {
+  /** @type {Map<string, {assetId:string, projectId:string, blob:Blob, objectUrl:string, img:HTMLImageElement, fileName:string, width:number, height:number, mimeType:string}>} */
+  const assetRegistry = new Map();
+
+  function registerAsset(blob, fileName = 'image.png', projectId = 'default', existingId = null) {
+    return new Promise((resolve, reject) => {
+      if (!blob || !blob.type || !blob.type.startsWith('image/')) {
+        reject(new Error('Unsupported image format'));
+        return;
+      }
+      const assetId = existingId || `asset_${projectId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const objectUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const entry = {
+          assetId,
+          projectId,
+          blob,
+          objectUrl,
+          img,
+          fileName: String(fileName || 'image.png').slice(0, 120),
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          mimeType: blob.type
+        };
+        assetRegistry.set(assetId, entry);
+        resolve(entry);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Failed to decode image'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  function getAsset(assetId) {
+    return assetId ? assetRegistry.get(assetId) || null : null;
+  }
+
+  /** Strict project scoping: only return assets belonging to the active project */
+  function getProjectAssets(projectId) {
+    return Array.from(assetRegistry.values()).filter(a => a.projectId === projectId);
+  }
+
+  /** Release ObjectURLs for any project other than activeProjectId to prevent leakage */
+  function isolateToProject(activeProjectId) {
+    for (const [id, entry] of assetRegistry.entries()) {
+      if (entry.projectId !== activeProjectId) {
+        URL.revokeObjectURL(entry.objectUrl);
+        assetRegistry.delete(id);
+      }
+    }
+  }
+
+  function clearAll() {
+    for (const entry of assetRegistry.values()) {
+      URL.revokeObjectURL(entry.objectUrl);
+    }
+    assetRegistry.clear();
+  }
+
+  return { registerAsset, getAsset, getProjectAssets, isolateToProject, clearAll };
+})();
+
+/* ============================================================================
+   MODULE 6: TextElementManager
+   ============================================================================ */
+const TextElementManager = (() => {
+  const FIELD_TYPES = [
+    { id: 'title', ar: 'اسم المنتج', en: 'Product Title' },
+    { id: 'description', ar: 'الوصف', en: 'Description' },
+    { id: 'code', ar: 'كود المنتج', en: 'Product Code' },
+    { id: 'size', ar: 'المقاس', en: 'Dimensions' },
+    { id: 'material', ar: 'نوع الخامة', en: 'Material' },
+    { id: 'color', ar: 'اللون', en: 'Color' },
+    { id: 'price', ar: 'السعر', en: 'Price' },
+    { id: 'notes', ar: 'ملاحظات', en: 'Notes' },
+    { id: 'free', ar: 'نص حر', en: 'Free Text' }
+  ];
+
+  function createField(fieldType = 'free', text = '') {
+    const meta = FIELD_TYPES.find(f => f.id === fieldType) || FIELD_TYPES[8];
+    return {
+      id: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fieldType: meta.id,
+      labelAr: meta.ar,
+      labelEn: meta.en,
+      text: text || meta.ar,
+      rect: { x: 0.05, y: 0.82, w: 0.9, h: 0.12 },
+      fontSize: 26,
+      color: '#17122b',
+      bgColor: 'rgba(255,255,255,0.92)',
+      padding: 10,
+      fontWeight: 'bold',
+      align: Localization.getLang() === 'ar' ? 'right' : 'left',
+      visible: true
+    };
+  }
+
+  return { FIELD_TYPES, createField };
+})();
+
+/* ============================================================================
+   MODULE 7: ProjectState (State, Undo/Redo History, Save Status)
+   ============================================================================ */
+const ProjectState = (() => {
+  let state = createBlankState('T04', '4:5');
+  let selectedSlotId = null;
+  let selectedTextId = null;
+  let saveStatus = 'saved'; // 'saved' | 'saving' | 'unsaved' | 'error'
+  const listeners = new Set();
+
+  // Lightweight JSON snapshot history (excludes Blobs; keeps assetId references)
+  const MAX_HISTORY = 25;
+  let undoStack = [];
+  let redoStack = [];
+  let lastHistoryPushTime = 0;
+
+  function createBlankState(templateId = 'T04', ratioId = '4:5') {
+    const tpl = TemplateRegistry.getById(templateId);
+    const ratioPreset = findRatio(ratioId);
+    const built = tpl.build();
+    const projectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    return {
+      schemaVersion: TemplateSchema.SCHEMA_VERSION,
+      projectId,
+      name: Localization.getLang() === 'ar' ? 'لوحة كتالوج جديدة' : 'New Catalog Board',
+      projectType: 'template-composer',
+      templateId: tpl.id,
+      canvas: {
+        ratio: ratioPreset.id,
+        width: ratioPreset.w,
+        height: ratioPreset.h
+      },
+      slots: built.slots.map(s => ({
+        slotId: s.slotId,
+        role: s.role,
+        rect: { ...s.rect },
+        assetId: null,
+        fileName: '',
+        naturalWidth: 0,
+        naturalHeight: 0,
+        mimeType: '',
+        transform: TemplateSchema.DEFAULT_TRANSFORM()
+      })),
+      textElements: built.texts,
+      layoutSettings: TemplateSchema.DEFAULT_LAYOUT_SETTINGS(),
+      exportSettings: TemplateSchema.DEFAULT_EXPORT_SETTINGS(),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  function findRatio(ratioId) {
+    for (const grp of TemplateSchema.RATIO_PRESETS) {
+      const f = grp.items.find(i => i.id === ratioId);
+      if (f) return f;
+    }
+    return { id: '4:5', w: 1080, h: 1350 };
+  }
+
+  function pushUndoSnapshot(coalesceTyping = false) {
+    const now = Date.now();
+    if (coalesceTyping && undoStack.length > 0 && now - lastHistoryPushTime < 900) {
+      return;
+    }
+    lastHistoryPushTime = now;
+    undoStack.push(JSON.stringify(state));
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(state));
+    const prevJson = undoStack.pop();
+    state = JSON.parse(prevJson);
+    setSaveStatus('unsaved');
+    updateHistoryButtons();
+    notify({ renderCanvas: true, renderLeft: true, renderRight: true, triggerAutoSave: true });
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(state));
+    const nextJson = redoStack.pop();
+    state = JSON.parse(nextJson);
+    setSaveStatus('unsaved');
+    updateHistoryButtons();
+    notify({ renderCanvas: true, renderLeft: true, renderRight: true, triggerAutoSave: true });
+  }
+
+  function updateHistoryButtons() {
+    const u = document.getElementById('btnUndo');
+    const r = document.getElementById('btnRedo');
+    if (u) u.disabled = undoStack.length === 0;
+    if (r) r.disabled = redoStack.length === 0;
+  }
+
+  function setSaveStatus(status) {
+    saveStatus = status;
+    const badge = document.getElementById('saveStatusBadge');
+    const text = document.getElementById('saveStatusText');
+    if (!badge || !text) return;
+    badge.className = `save-indicator ${status}`;
+    const map = {
+      saved: Localization.t('statusSaved'),
+      saving: Localization.t('statusSaving'),
+      unsaved: Localization.t('statusUnsaved'),
+      error: Localization.t('statusError')
+    };
+    text.textContent = map[status] || status;
+  }
+
+  function getState() {
+    return state;
+  }
+
+  function setState(newState, options = {}) {
+    if (options.resetHistory) {
+      undoStack = [];
+      redoStack = [];
+      ImageSlotManager.isolateToProject(newState.projectId);
+    }
+    state = newState;
+    if (!state.exportSettings) state.exportSettings = TemplateSchema.DEFAULT_EXPORT_SETTINGS();
+    if (!state.layoutSettings) state.layoutSettings = TemplateSchema.DEFAULT_LAYOUT_SETTINGS();
+    state.updatedAt = new Date().toISOString();
+    updateHistoryButtons();
+    if (!options.skipSaveStatus) setSaveStatus('unsaved');
+    notify({
+      renderCanvas: true,
+      renderLeft: true,
+      renderRight: true,
+      triggerAutoSave: !options.skipAutoSave
+    });
+  }
+
+  function setCanvasSize(ratioId, customW = null, customH = null) {
+    pushUndoSnapshot();
+    if (customW && customH) {
+      state.canvas = { ratio: `${customW}x${customH}`, width: customW, height: customH };
+    } else {
+      const preset = findRatio(ratioId);
+      state.canvas = { ratio: preset.id, width: preset.w, height: preset.h };
+    }
+    state.updatedAt = new Date().toISOString();
+    setSaveStatus('unsaved');
+    notify({ renderCanvas: true, renderLeft: true, triggerAutoSave: true });
+  }
+
+  function applyTemplate(templateId, customLayout = null, customDesignSettings = null) {
+    pushUndoSnapshot();
+    const oldSlots = [...state.slots];
+    const built = customLayout || TemplateRegistry.getById(templateId).build();
+    state.templateId = templateId;
+
+    state.slots = built.slots.map((s, idx) => {
+      const prev = oldSlots[idx];
+      return {
+        slotId: s.slotId,
+        role: s.role,
+        rect: { ...s.rect },
+        assetId: prev ? prev.assetId : null,
+        fileName: prev ? prev.fileName : '',
+        naturalWidth: prev ? prev.naturalWidth : 0,
+        naturalHeight: prev ? prev.naturalHeight : 0,
+        mimeType: prev ? prev.mimeType : '',
+        transform: prev ? { ...prev.transform } : TemplateSchema.DEFAULT_TRANSFORM()
+      };
+    });
+
+    state.textElements = JSON.parse(JSON.stringify(built.texts || []));
+    if (customDesignSettings) {
+      state.layoutSettings = { ...TemplateSchema.DEFAULT_LAYOUT_SETTINGS(), ...customDesignSettings };
+    }
+    selectedSlotId = null;
+    selectedTextId = null;
+    state.updatedAt = new Date().toISOString();
+    setSaveStatus('unsaved');
+    notify({ renderCanvas: true, renderLeft: true, renderRight: true, triggerAutoSave: true });
+  }
+
+  function updateSlot(slotId, patch) {
+    const slot = state.slots.find(s => s.slotId === slotId);
+    if (!slot) return;
+    pushUndoSnapshot();
+    Object.assign(slot, patch);
+    state.updatedAt = new Date().toISOString();
+    setSaveStatus('unsaved');
+    notify({ renderCanvas: true, triggerAutoSave: true });
+  }
+
+  /**
+   * CRITICAL FIX A01: Updates text without rebuilding the right-panel DOM on keystrokes
+   */
+  function updateText(textId, patch, options = {}) {
+    const txt = state.textElements.find(t => t.id === textId);
+    if (!txt) return;
+    pushUndoSnapshot(Boolean(options.isTyping));
+    Object.assign(txt, patch);
+    state.updatedAt = new Date().toISOString();
+    setSaveStatus('unsaved');
+    notify({
+      renderCanvas: true,
+      renderRight: !options.isTyping, // Never destroy active textarea while typing
+      triggerAutoSave: true
+    });
+  }
+
+  function updateLayoutSettings(patch, options = {}) {
+    const idx = state.layoutSettings;
+    if (!idx) return;
+    pushUndoSnapshot(Boolean(options.isRangeDrag));
+    Object.assign(state.layoutSettings, patch);
+    state.updatedAt = new Date().toISOString();
+    setSaveStatus('unsaved');
+    notify({
+      renderCanvas: true,
+      renderRight: Boolean(options.rerenderRight),
+      triggerAutoSave: true
+    });
+  }
+
+  function updateExportSettings(patch, skipAutoSave = false) {
+    state.exportSettings = { ...(state.exportSettings || TemplateSchema.DEFAULT_EXPORT_SETTINGS()), ...patch };
+    if (!skipAutoSave) {
+      setSaveStatus('unsaved');
+      notify({ triggerAutoSave: true });
+    }
+  }
+
+  function clearSelection() {
+    if (selectedSlotId !== null || selectedTextId !== null) {
+      selectedSlotId = null;
+      selectedTextId = null;
+      notify({ renderCanvas: true, renderRight: true, triggerAutoSave: false });
+    }
+  }
+
+  function subscribe(fn) {
+    listeners.add(fn);
+  }
+
+  function notify(hints = {}) {
+    listeners.forEach(fn => fn(state, hints));
+  }
+
+  return {
+    createBlankState,
+    getState,
+    setState,
+    setCanvasSize,
+    applyTemplate,
+    updateSlot,
+    updateText,
+    updateLayoutSettings,
+    updateExportSettings,
+    undo,
+    redo,
+    setSaveStatus,
+    clearSelection,
+    subscribe,
+    getSelectedSlotId: () => selectedSlotId,
+    setSelectedSlotId: id => {
+      selectedSlotId = id;
+      selectedTextId = null;
+      notify({ renderCanvas: true, triggerAutoSave: false });
+    },
+    getSelectedTextId: () => selectedTextId,
+    setSelectedTextId: id => {
+      selectedTextId = id;
+      selectedSlotId = null;
+      notify({ renderCanvas: true, renderRight: true, triggerAutoSave: false });
+    }
+  };
+})();
+
+/* ============================================================================
+   MODULE 8: CompositionRenderer (Pure Canvas 2D Engine — Clean Export)
+   ============================================================================ */
+const CompositionRenderer = (() => {
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  function wrapTextLines(ctx, text, maxWidth) {
+    const paragraphs = String(text || '').split('\n');
+    const lines = [];
+    for (const para of paragraphs) {
+      if (!para.trim()) {
+        lines.push('');
+        continue;
+      }
+      const words = para.split(/\s+/);
+      let line = '';
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = test;
+        }
+      }
+      if (line) lines.push(line);
+    }
+    return lines;
+  }
+
+  function render(canvas, projectState, options = {}) {
+    const isExport = Boolean(options.isExport);
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    const cfg = projectState.layoutSettings;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Background Layer
+    if (cfg.bgType === 'transparent') {
+      if (!isExport) {
+        const sz = Math.max(12, Math.round(W / 40));
+        for (let y = 0; y < H; y += sz) {
+          for (let x = 0; x < W; x += sz) {
+            ctx.fillStyle = ((x / sz + y / sz) % 2 === 0) ? '#252038' : '#1b162b';
+            ctx.fillRect(x, y, sz, sz);
+          }
+        }
+      }
+    } else if (cfg.bgType === 'gradient') {
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, cfg.bgColor || '#ffffff');
+      grad.addColorStop(1, cfg.bgGradientEnd || '#e9d5ff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.fillStyle = cfg.bgColor || '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    const marginX = W * (cfg.margin || 0);
+    const marginY = H * (cfg.margin || 0);
+    const innerW = W - marginX * 2;
+    const innerH = H - marginY * 2;
+    const gapPx = Math.min(W, H) * (cfg.gap || 0);
+    const scaleFactor = H / 1000;
+    const radiusPx = (cfg.borderRadius || 0) * scaleFactor;
+
+    // 2. Render Image Slots (FIX A05: Empty slots are ignored in export unless 'framed' mode is chosen)
+    for (const slot of projectState.slots) {
+      const asset = ImageSlotManager.getAsset(slot.assetId);
+      const hasImage = Boolean(asset && asset.img);
+
+      if (!hasImage && isExport && cfg.emptySlotMode !== 'framed') {
+        continue; // Ignore empty slots completely so canvas background shows cleanly
+      }
+
+      const sx = marginX + slot.rect.x * innerW + gapPx / 2;
+      const sy = marginY + slot.rect.y * innerH + gapPx / 2;
+      const sw = Math.max(4, slot.rect.w * innerW - gapPx);
+      const sh = Math.max(4, slot.rect.h * innerH - gapPx);
+
+      if (hasImage) {
+        ctx.save();
+        if (cfg.shadowBlur > 0) {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.24)';
+          ctx.shadowBlur = cfg.shadowBlur * scaleFactor;
+          ctx.shadowOffsetY = (cfg.shadowBlur * 0.35) * scaleFactor;
+          drawRoundedRectPath(ctx, sx, sy, sw, sh, radiusPx);
+          ctx.fillStyle = cfg.bgColor === 'transparent' ? '#000000' : (cfg.bgColor || '#ffffff');
+          ctx.fill();
+        }
+        ctx.restore();
+
+        ctx.save();
+        drawRoundedRectPath(ctx, sx, sy, sw, sh, radiusPx);
+        ctx.clip();
+        ImageTransform.drawTransformedImage(ctx, asset.img, sx, sy, sw, sh, slot.transform);
+        ctx.restore();
+
+        if (cfg.borderWidth > 0) {
+          ctx.save();
+          drawRoundedRectPath(ctx, sx, sy, sw, sh, radiusPx);
+          ctx.lineWidth = cfg.borderWidth * scaleFactor;
+          ctx.strokeStyle = cfg.borderColor || '#ffffff';
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        // Empty slot guide (editor preview OR explicit 'framed' export option)
+        ctx.save();
+        drawRoundedRectPath(ctx, sx, sy, sw, sh, radiusPx);
+        ctx.fillStyle = cfg.emptySlotColor || 'rgba(139, 92, 246, 0.1)';
+        ctx.fill();
+        if (isExport && cfg.emptySlotMode === 'framed') {
+          ctx.lineWidth = Math.max(2, (cfg.borderWidth || 2) * scaleFactor);
+          ctx.strokeStyle = cfg.emptySlotBorderColor || 'rgba(139, 92, 246, 0.45)';
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 3. Render Text Elements
+    for (const txt of projectState.textElements) {
+      if (!txt.visible) continue;
+      const tx = marginX + txt.rect.x * innerW + gapPx / 2;
+      const ty = marginY + txt.rect.y * innerH + gapPx / 2;
+      const tw = Math.max(10, txt.rect.w * innerW - gapPx);
+      const th = Math.max(10, txt.rect.h * innerH - gapPx);
+      const pad = (txt.padding || 8) * scaleFactor;
+
+      if (txt.bgColor && txt.bgColor !== 'transparent') {
+        ctx.save();
+        drawRoundedRectPath(ctx, tx, ty, tw, th, Math.min(radiusPx, 10 * scaleFactor));
+        ctx.fillStyle = txt.bgColor;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(tx, ty, tw, th);
+      ctx.clip();
+
+      const fontSizePx = Math.max(10, Math.round((txt.fontSize || 24) * scaleFactor));
+      ctx.font = `${txt.fontWeight || 'normal'} ${fontSizePx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif`;
+      ctx.fillStyle = txt.color || '#17122b';
+      ctx.textBaseline = 'top';
+
+      const isArabic = /[\u0600-\u06FF]/.test(txt.text);
+      ctx.direction = isArabic ? 'rtl' : 'ltr';
+      ctx.textAlign = txt.align || (isArabic ? 'right' : 'left');
+
+      const lines = wrapTextLines(ctx, txt.text, Math.max(20, tw - pad * 2));
+      const lineHeight = fontSizePx * 1.32;
+      const totalTextH = lines.length * lineHeight;
+      let startY = ty + Math.max(pad, (th - totalTextH) / 2);
+
+      let drawX = tx + pad;
+      if (ctx.textAlign === 'center') drawX = tx + tw / 2;
+      else if (ctx.textAlign === 'right') drawX = tx + tw - pad;
+
+      for (const line of lines) {
+        if (startY + lineHeight > ty + th + 2) break;
+        ctx.fillText(line, drawX, startY);
+        startY += lineHeight;
+      }
+      ctx.restore();
+    }
+  }
+
+  function computeSlotPixelRect(slot, displayW, displayH, layoutSettings) {
+    const marginX = displayW * (layoutSettings.margin || 0);
+    const marginY = displayH * (layoutSettings.margin || 0);
+    const innerW = displayW - marginX * 2;
+    const innerH = displayH - marginY * 2;
+    const gapPx = Math.min(displayW, displayH) * (layoutSettings.gap || 0);
+    return {
+      x: marginX + slot.rect.x * innerW + gapPx / 2,
+      y: marginY + slot.rect.y * innerH + gapPx / 2,
+      w: Math.max(4, slot.rect.w * innerW - gapPx),
+      h: Math.max(4, slot.rect.h * innerH - gapPx)
+    };
+  }
+
+  return { render, computeSlotPixelRect };
+})();
+
+/* ============================================================================
+   MODULE 9: CompositionExporter (High-Res Offscreen Export Engine)
+   ============================================================================ */
+const CompositionExporter = (() => {
+  let lastExportBlob = null;
+  let lastExportExt = 'png';
+
+  function generateExport(options) {
+    const state = ProjectState.getState();
+    const scale = parseFloat(options.scale || 1);
+    const targetW = Math.round(state.canvas.width * scale);
+    const targetH = Math.round(state.canvas.height * scale);
+    const requestedMime = options.mimeType || 'image/png';
+    const quality = parseFloat(options.quality || 0.92);
+
+    const warnings = [];
+    const MAX_DIM = 8192;
+    const MAX_PIXELS = 36000000; // ~36 MP browser safe limit
+    if (targetW > MAX_DIM || targetH > MAX_DIM || targetW * targetH > MAX_PIXELS) {
+      return {
+        error: Localization.getLang() === 'ar'
+          ? `الدقة المطلوبة (${targetW}×${targetH} px) تتجاوز سعة الذاكرة الآمنة للمتصفح. يرجى اختيار مضاعف دقة أقل (مثل 1× أو 1.5×).`
+          : `Requested resolution (${targetW}×${targetH} px) exceeds safe browser Canvas memory. Please choose a lower scale.`
+      };
+    }
+
+    let offscreen;
+    try {
+      offscreen = document.createElement('canvas');
+      offscreen.width = targetW;
+      offscreen.height = targetH;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D context allocation failed');
+
+      const renderState = JSON.parse(JSON.stringify(state));
+      if (requestedMime === 'image/jpeg' && renderState.layoutSettings.bgType === 'transparent') {
+        renderState.layoutSettings.bgType = 'solid';
+        renderState.layoutSettings.bgColor = '#ffffff';
+        warnings.push(Localization.getLang() === 'ar'
+          ? 'صيغة JPEG لا تدعم الشفافية؛ تم اعتماد خلفية بيضاء تلقائياً.'
+          : 'JPEG does not support transparency; white background applied.');
+      }
+
+      CompositionRenderer.render(offscreen, renderState, { isExport: true });
+
+      let dataUrl = offscreen.toDataURL(requestedMime, quality);
+      if (!dataUrl || dataUrl === 'data:,') {
+        throw new Error('Canvas encoding returned empty buffer');
+      }
+
+      let actualMime = requestedMime;
+      if (requestedMime === 'image/webp' && !dataUrl.startsWith('data:image/webp')) {
+        actualMime = 'image/png';
+        dataUrl = offscreen.toDataURL('image/png');
+        warnings.push(Localization.getLang() === 'ar'
+          ? 'متصفحك لا يدعم تصدير WebP مباشرة؛ تم التحويل إلى PNG مع إبلاغك.'
+          : 'Your browser does not support WebP encoding; switched to PNG.');
+      }
+
+      const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+      lastExportExt = extMap[actualMime] || 'png';
+      lastExportBlob = dataUrlToBlob(dataUrl);
+
+      // Release offscreen memory
+      offscreen.width = 1;
+      offscreen.height = 1;
+
+      return {
+        dataUrl,
+        width: targetW,
+        height: targetH,
+        actualMime,
+        warnings
+      };
+    } catch (err) {
+      return {
+        error: Localization.getLang() === 'ar'
+          ? `تعذر تصدير المقاس (${targetW}×${targetH}): ${err.message}. جرّب مقاساً أقل.`
+          : `Failed to export (${targetW}×${targetH}): ${err.message}. Try a smaller resolution.`
+      };
+    }
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parts = dataUrl.split(',');
+    const mime = parts[0].match(/:(.*?);/)[1];
+    const bin = atob(parts[1]);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  function downloadCurrentExport() {
+    if (!lastExportBlob) return;
+    const rawName = (document.getElementById('exportFilenameInput').value || 'magic-studio-template').trim();
+    const safeName = rawName.replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_') || 'magic-studio-template';
+    const url = URL.createObjectURL(lastExportBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}.${lastExportExt}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    UIController.showToast(Localization.getLang() === 'ar' ? 'تم تنزيل الصورة بنجاح' : 'Image downloaded');
+  }
+
+  return { generateExport, downloadCurrentExport };
+})();
+
+/* ============================================================================
+   MODULE 10: ProjectPersistence (IndexedDB + Custom Templates + Safe JSON)
+   ============================================================================ */
+const ProjectPersistence = (() => {
+  const DB_NAME = 'MagicStudioTemplateLabDB_v2';
+  const DB_VERSION = 1;
+  let dbInstance = null;
+
+  function openDB() {
+    if (dbInstance) return Promise.resolve(dbInstance);
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB is unavailable in this browser context'));
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = e => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('projects')) {
+          db.createObjectStore('projects', { keyPath: 'projectId' });
+        }
+        if (!db.objectStoreNames.contains('assets')) {
+          db.createObjectStore('assets', { keyPath: 'assetId' });
+        }
+        if (!db.objectStoreNames.contains('customTemplates')) {
+          db.createObjectStore('customTemplates', { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = e => {
+        dbInstance = e.target.result;
+        resolve(dbInstance);
+      };
+      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    });
+  }
+
+  async function saveProject(projectState) {
+    const db = await openDB();
+    const usedIds = new Set(projectState.slots.map(s => s.assetId).filter(Boolean));
+
+    // 1. Persist binary Blobs scoped to projectId
+    for (const assetId of usedIds) {
+      const entry = ImageSlotManager.getAsset(assetId);
+      if (entry && entry.blob) {
+        await new Promise((res, rej) => {
+          const tx = db.transaction('assets', 'readwrite');
+          tx.objectStore('assets').put({
+            assetId: entry.assetId,
+            projectId: projectState.projectId,
+            blob: entry.blob,
+            fileName: entry.fileName,
+            mimeType: entry.mimeType
+          });
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error || new Error('Asset write failed'));
+        });
+
+        // Verify asset read-back
+        const checkAsset = await getAssetRecord(assetId);
+        if (!checkAsset || !checkAsset.blob) {
+          throw new Error(`Asset verification failed for ${entry.fileName}`);
+        }
+      }
+    }
+
+    // 2. Persist clean project JSON
+    const cleanProject = JSON.parse(JSON.stringify(projectState));
+    await new Promise((res, rej) => {
+      const tx = db.transaction('projects', 'readwrite');
+      tx.objectStore('projects').put(cleanProject);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error || new Error('Project write failed'));
+    });
+
+    // 3. Verify project read-back
+    const verified = await getProjectById(cleanProject.projectId);
+    if (!verified || verified.projectId !== cleanProject.projectId) {
+      throw new Error('Project read-back verification failed');
+    }
+    return true;
+  }
+
+  async function getAssetRecord(assetId) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('assets', 'readonly');
+      const req = tx.objectStore('assets').get(assetId);
+      req.onsuccess = () => res(req.result || null);
+      req.onerror = () => rej(req.error);
+    });
+  }
+
+  async function getProjectById(projectId) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('projects', 'readonly');
+      const req = tx.objectStore('projects').get(projectId);
+      req.onsuccess = () => res(req.result || null);
+      req.onerror = () => rej(req.error);
+    });
+  }
+
+  async function listProjects() {
+    try {
+      const db = await openDB();
+      return new Promise((res, rej) => {
+        const tx = db.transaction('projects', 'readonly');
+        const req = tx.objectStore('projects').getAll();
+        req.onsuccess = () => {
+          const items = req.result || [];
+          items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+          res(items);
+        };
+        req.onerror = () => rej(req.error);
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function loadProjectIntoSession(projectId) {
+    const project = await getProjectById(projectId);
+    if (!project) throw new Error('Project not found');
+
+    ImageSlotManager.isolateToProject(project.projectId);
+
+    for (const slot of project.slots) {
+      if (slot.assetId && !ImageSlotManager.getAsset(slot.assetId)) {
+        const assetRecord = await getAssetRecord(slot.assetId);
+        if (assetRecord && assetRecord.blob) {
+          await ImageSlotManager.registerAsset(
+            assetRecord.blob,
+            assetRecord.fileName,
+            project.projectId,
+            assetRecord.assetId
+          );
+        } else {
+          slot.assetId = null;
+        }
+      }
+    }
+    return project;
+  }
+
+  /** FIX A02: Delete only project record and assets strictly scoped to projectId */
+  async function deleteProject(projectId) {
+    const db = await openDB();
+    const allAssets = await new Promise((res, rej) => {
+      const tx = db.transaction('assets', 'readonly');
+      const req = tx.objectStore('assets').getAll();
+      req.onsuccess = () => res(req.result || []);
+      req.onerror = () => rej(req.error);
+    });
+
+    const scopedAssetIds = allAssets.filter(a => a.projectId === projectId).map(a => a.assetId);
+
+    await new Promise((res, rej) => {
+      const tx = db.transaction(['projects', 'assets'], 'readwrite');
+      tx.objectStore('projects').delete(projectId);
+      const assetStore = tx.objectStore('assets');
+      for (const aId of scopedAssetIds) {
+        assetStore.delete(aId);
+      }
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+
+  /* Custom Reusable Templates (B05) */
+  async function saveCustomTemplate(templateRecord) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('customTemplates', 'readwrite');
+      tx.objectStore('customTemplates').put(templateRecord);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+
+  async function listCustomTemplates() {
+    try {
+      const db = await openDB();
+      return new Promise((res, rej) => {
+        const tx = db.transaction('customTemplates', 'readonly');
+        const req = tx.objectStore('customTemplates').getAll();
+        req.onsuccess = () => res(req.result || []);
+        req.onerror = () => rej(req.error);
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function deleteCustomTemplate(id) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('customTemplates', 'readwrite');
+      tx.objectStore('customTemplates').delete(id);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+
+  /* JSON Backup Export & Hardened Import (A06) */
+  async function exportProjectJSON(projectState) {
+    const assetsPayload = {};
+    for (const slot of projectState.slots) {
+      if (slot.assetId) {
+        const entry = ImageSlotManager.getAsset(slot.assetId);
+        if (entry && entry.blob) {
+          assetsPayload[slot.assetId] = {
+            fileName: entry.fileName,
+            mimeType: entry.mimeType,
+            dataUrl: await blobToDataUrl(entry.blob)
+          };
+        }
+      }
+    }
+    const bundle = {
+      format: 'magic-studio-template-lab-backup',
+      schemaVersion: TemplateSchema.SCHEMA_VERSION,
+      project: projectState,
+      assets: assetsPayload
+    };
+    const jsonStr = JSON.stringify(bundle);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'magic-template-project.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+  }
+
+  function sanitizePlainText(str, maxLen = 2000) {
+    return String(str || '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/javascript:/gi, '')
+      .slice(0, maxLen);
+  }
+
+  function sanitizeColor(val, fallback = '#ffffff') {
+    const s = String(val || '').trim();
+    if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return s;
+    if (/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(\s*,\s*(0|1|0?\.\d+))?\s*\)$/.test(s)) return s;
+    if (s === 'transparent') return 'transparent';
+    return fallback;
+  }
+
+  /** FIX A06: Strict validation & non-destructive import */
+  async function importProjectJSON(file) {
+    if (!file || file.size > TemplateSchema.MAX_IMPORT_BYTES) {
+      throw new Error('ملف النسخة الاحتياطية غير صالح أو يتجاوز الحجم المسموح (35MB).');
+    }
+
+    let bundle;
+    try {
+      const text = await file.text();
+      bundle = JSON.parse(text);
+    } catch {
+      throw new Error('ملف JSON تالف ولا يمكن قراءته.');
+    }
+
+    if (!bundle || bundle.format !== 'magic-studio-template-lab-backup' || typeof bundle.project !== 'object') {
+      throw new Error('صيغة الملف غير متوافقة مع مختبر القوالب.');
+    }
+
+    if (bundle.schemaVersion !== TemplateSchema.SCHEMA_VERSION) {
+      throw new Error(`إصدار المخطط (${bundle.schemaVersion}) غير مدعوم.`);
+    }
+
+    const rawProj = bundle.project;
+    if (!rawProj.canvas || !Array.isArray(rawProj.slots) || !Array.isArray(rawProj.textElements)) {
+      throw new Error('بنية بيانات المشروع ناقصة أو تالفة.');
+    }
+
+    const w = Math.max(100, Math.min(8000, parseInt(rawProj.canvas.width, 10) || 1080));
+    const h = Math.max(100, Math.min(8000, parseInt(rawProj.canvas.height, 10) || 1350));
+
+    const newProjectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const assetIdMap = new Map();
+
+    // Validate & register embedded images into isolated project scope before touching active state
+    if (bundle.assets && typeof bundle.assets === 'object') {
+      for (const [oldAssetId, assetData] of Object.entries(bundle.assets)) {
+        if (!assetData || typeof assetData.dataUrl !== 'string' || !assetData.dataUrl.startsWith('data:image/')) {
+          continue;
+        }
+        const res = await fetch(assetData.dataUrl);
+        const blob = await res.blob();
+        if (!blob.type.startsWith('image/')) continue;
+        const registered = await ImageSlotManager.registerAsset(
+          blob,
+          sanitizePlainText(assetData.fileName || 'imported.png', 100),
+          newProjectId
+        );
+        assetIdMap.set(oldAssetId, registered.assetId);
+      }
+    }
+
+    const cleanProject = {
+      schemaVersion: TemplateSchema.SCHEMA_VERSION,
+      projectId: newProjectId,
+      name: sanitizePlainText(rawProj.name || 'Imported Project', 80),
+      projectType: 'template-composer',
+      templateId: sanitizePlainText(rawProj.templateId || 'T04', 40),
+      canvas: {
+        ratio: sanitizePlainText(rawProj.canvas.ratio || `${w}x${h}`, 30),
+        width: w,
+        height: h
+      },
+      slots: rawProj.slots.slice(0, 36).map((s, idx) => ({
+        slotId: sanitizePlainText(s.slotId || `slot_${idx + 1}`, 40),
+        role: sanitizePlainText(s.role || 'thumb', 20),
+        rect: {
+          x: Math.max(0, Math.min(1, Number(s.rect?.x) || 0)),
+          y: Math.max(0, Math.min(1, Number(s.rect?.y) || 0)),
+          w: Math.max(0.02, Math.min(1, Number(s.rect?.w) || 0.25)),
+          h: Math.max(0.02, Math.min(1, Number(s.rect?.h) || 0.25))
+        },
+        assetId: assetIdMap.get(s.assetId) || null,
+        fileName: sanitizePlainText(s.fileName || '', 100),
+        naturalWidth: Number(s.naturalWidth) || 0,
+        naturalHeight: Number(s.naturalHeight) || 0,
+        mimeType: sanitizePlainText(s.mimeType || '', 40),
+        transform: { ...TemplateSchema.DEFAULT_TRANSFORM(), ...(s.transform || {}) }
+      })),
+      textElements: rawProj.textElements.slice(0, 30).map((t, idx) => ({
+        id: sanitizePlainText(t.id || `txt_${idx + 1}`, 40),
+        fieldType: sanitizePlainText(t.fieldType || 'free', 25),
+        labelAr: sanitizePlainText(t.labelAr || 'نص', 40),
+        labelEn: sanitizePlainText(t.labelEn || 'Text', 40),
+        text: sanitizePlainText(t.text || '', 1500),
+        rect: {
+          x: Math.max(0, Math.min(1, Number(t.rect?.x) || 0)),
+          y: Math.max(0, Math.min(1, Number(t.rect?.y) || 0)),
+          w: Math.max(0.05, Math.min(1, Number(t.rect?.w) || 0.9)),
+          h: Math.max(0.03, Math.min(1, Number(t.rect?.h) || 0.1))
+        },
+        fontSize: Math.max(10, Math.min(160, Number(t.fontSize) || 24)),
+        color: sanitizeColor(t.color, '#17122b'),
+        bgColor: sanitizeColor(t.bgColor, 'transparent'),
+        padding: Math.max(0, Math.min(60, Number(t.padding) || 8)),
+        fontWeight: t.fontWeight === 'normal' ? 'normal' : 'bold',
+        align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'right',
+        visible: t.visible !== false
+      })),
+      layoutSettings: {
+        ...TemplateSchema.DEFAULT_LAYOUT_SETTINGS(),
+        ...(rawProj.layoutSettings || {}),
+        bgColor: sanitizeColor(rawProj.layoutSettings?.bgColor, '#ffffff'),
+        bgGradientEnd: sanitizeColor(rawProj.layoutSettings?.bgGradientEnd, '#f1ecf9'),
+        borderColor: sanitizeColor(rawProj.layoutSettings?.borderColor, '#ffffff')
+      },
+      exportSettings: { ...TemplateSchema.DEFAULT_EXPORT_SETTINGS(), ...(rawProj.exportSettings || {}) },
+      updatedAt: new Date().toISOString()
+    };
+
+    return cleanProject;
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  return {
+    openDB,
+    saveProject,
+    listProjects,
+    loadProjectIntoSession,
+    deleteProject,
+    saveCustomTemplate,
+    listCustomTemplates,
+    deleteCustomTemplate,
+    exportProjectJSON,
+    importProjectJSON
+  };
+})();
+
+/* ============================================================================
+   MODULE 11: UIController (Non-Destructive DOM Updates, Touch Gestures, UX)
+   ============================================================================ */
+const UIController = (() => {
+  let activeLeftTab = 'ratios';
+  let activeRightTab = 'texts';
+  let targetSlotIdForUpload = null;
+  let editingSlotId = null;
+  let tempTransform = null;
+  let autoSaveTimer = null;
+
+  function init() {
+    const savedTheme = localStorage.getItem('ms_tpl_theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    document.getElementById('btnThemeToggle').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+
+    const envNote = document.getElementById('storageEnvNote');
+    if (envNote && location.protocol === 'file:') {
+      envNote.textContent = Localization.getLang() === 'ar'
+        ? 'وضع file:// (استخدم تصدير JSON للنسخ الاحتياطي الدائم)'
+        : 'file:// mode (use JSON export for portable backup)';
+    }
+
+    Localization.applyDirection();
+
+    ProjectState.subscribe((state, hints) => {
+      if (hints.renderCanvas) renderCanvasAndOverlay();
+      if (hints.renderLeft) renderLeftPanel();
+      if (hints.renderRight) renderRightPanel();
+      if (hints.triggerAutoSave) scheduleAutoSave();
+    });
+
+    window.addEventListener('resize', () => {
+      if (document.getElementById('editorWorkspace').style.display !== 'none') {
+        renderCanvasAndOverlay();
+      }
+    });
+
+    // Keyboard Undo / Redo shortcuts
+    window.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        e.preventDefault();
+        if (e.shiftKey) ProjectState.redo();
+        else ProjectState.undo();
+      }
+    });
+
+    setupSlotEditorGestures();
+    showHome();
+  }
+
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('ms_tpl_theme', next);
+    document.getElementById('btnThemeToggle').textContent = next === 'dark' ? '☀️' : '🌙';
+  }
+
+  function showToast(msg) {
+    const box = document.getElementById('toastBox');
+    box.textContent = msg;
+    box.classList.add('show');
+    clearTimeout(box._timer);
+    box._timer = setTimeout(() => box.classList.remove('show'), 3000);
+  }
+
+  function scheduleAutoSave() {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      saveCurrentProject(false);
+    }, 900);
+  }
+
+  async function saveCurrentProject(notifyUser = false) {
+    ProjectState.setSaveStatus('saving');
+    try {
+      await ProjectPersistence.saveProject(ProjectState.getState());
+      ProjectState.setSaveStatus('saved');
+      if (notifyUser) showToast(Localization.t('savedSuccess'));
+    } catch (err) {
+      ProjectState.setSaveStatus('error');
+      showToast((Localization.getLang() === 'ar' ? 'خطأ في الحفظ: ' : 'Save error: ') + err.message);
+    }
+  }
+
+  async function showHome() {
+    document.getElementById('homeView').style.display = 'block';
+    document.getElementById('editorWorkspace').style.display = 'none';
+    document.getElementById('workflowStepper').style.display = 'none';
+    document.getElementById('saveStatusBadge').style.display = 'none';
+    document.getElementById('btnUndo').style.display = 'none';
+    document.getElementById('btnRedo').style.display = 'none';
+    document.getElementById('btnHomeNav').style.display = 'none';
+    document.getElementById('btnSaveProject').style.display = 'none';
+    document.getElementById('btnTopExport').style.display = 'none';
+    document.getElementById('mobileBottomBar').style.display = 'none';
+
+    const projects = await ProjectPersistence.listProjects();
+    const pGrid = document.getElementById('recentProjectsGrid');
+    if (!projects.length) {
+      pGrid.innerHTML = `<div style="grid-column:1/-1; color:var(--text-secondary); padding:16px; background:var(--bg-glass); border-radius:12px;">${Localization.t('noProjects')}</div>`;
+    } else {
+      pGrid.innerHTML = projects.map(p => `
+        <div class="project-card">
+          <div style="font-weight:700; font-size:14px;">${escapeHtml(p.name)}</div>
+          <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(p.templateId)} • ${p.canvas.width}×${p.canvas.height}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${new Date(p.updatedAt).toLocaleString()}</div>
+          <div style="display:flex; gap:6px; margin-top:auto;">
+            <button class="btn btn-primary" style="flex:1;" onclick="UIController.openSavedProject('${p.projectId}')">${Localization.t('openProject')}</button>
+            <button class="btn" onclick="UIController.duplicateSavedProject('${p.projectId}')">${Localization.t('duplicate')}</button>
+            <button class="btn" onclick="UIController.deleteSavedProject('${p.projectId}')">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Custom Saved Templates (B05)
+    const customTpls = await ProjectPersistence.listCustomTemplates();
+    const cTitle = document.getElementById('customTemplatesSectionTitle');
+    const cGrid = document.getElementById('customTemplatesGrid');
+    if (customTpls.length) {
+      cTitle.style.display = 'flex';
+      cGrid.style.display = 'grid';
+      cGrid.innerHTML = customTpls.map(ct => `
+        <div class="project-card">
+          <div style="height:100px;">${TemplateRegistry.renderThumbnailSVGFromLayout(ct.slots, ct.textElements)}</div>
+          <div style="font-weight:700;">⭐ ${escapeHtml(ct.name)}</div>
+          <div style="font-size:11px; color:var(--text-secondary);">🖼️ ${ct.slots.length} | ✍️ ${(ct.textElements || []).length} | 📐 ${ct.ratio}</div>
+          <div style="display:flex; gap:6px; margin-top:auto;">
+            <button class="btn btn-gradient" style="flex:1;" onclick="UIController.startFromCustomTemplate('${ct.id}')">${Localization.t('useTemplate')}</button>
+            <button class="btn" onclick="UIController.deleteCustomTpl('${ct.id}')">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+    } else {
+      cTitle.style.display = 'none';
+      cGrid.style.display = 'none';
+    }
+
+    const tGrid = document.getElementById('homeTemplatesGrid');
+    const allTpls = TemplateRegistry.getAll();
+    tGrid.innerHTML = allTpls.map(tpl => `
+      <div class="project-card">
+        <div style="height:105px;">${TemplateRegistry.renderThumbnailSVG(tpl)}</div>
+        <div style="font-weight:700;">${tpl.id} — ${Localization.getLang() === 'ar' ? tpl.nameAr : tpl.nameEn}</div>
+        <div style="font-size:11px; color:var(--text-secondary);">🖼️ ${tpl.slotCount} | ✍️ ${tpl.textCount} | 📐 ${tpl.ratio}</div>
+        <button class="btn btn-gradient" onclick="UIController.startNewProject('${tpl.id}', '${tpl.ratio}')">${Localization.t('useTemplate')}</button>
+      </div>
+    `).join('');
+  }
+
+  function enterEditor() {
+    document.getElementById('homeView').style.display = 'none';
+    document.getElementById('editorWorkspace').style.display = 'flex';
+    document.getElementById('workflowStepper').style.display = 'flex';
+    document.getElementById('saveStatusBadge').style.display = 'inline-flex';
+    document.getElementById('btnUndo').style.display = 'inline-flex';
+    document.getElementById('btnRedo').style.display = 'inline-flex';
+    document.getElementById('btnHomeNav').style.display = 'inline-flex';
+    document.getElementById('btnSaveProject').style.display = 'inline-flex';
+    document.getElementById('btnTopExport').style.display = 'inline-flex';
+    if (window.innerWidth <= 920) {
+      document.getElementById('mobileBottomBar').style.display = 'flex';
+    }
+    setMobileDrawer('canvas');
+    renderLeftPanel();
+    renderRightPanel();
+    renderCanvasAndOverlay();
+  }
+
+  function startNewProject(templateId = 'T04', ratioId = '4:5') {
+    const fresh = ProjectState.createBlankState(templateId, ratioId);
+    ProjectState.setState(fresh, { resetHistory: true });
+    enterEditor();
+    goStep(templateId === 'T04' ? 'ratio' : 'content');
+  }
+
+  async function startFromCustomTemplate(customId) {
+    const list = await ProjectPersistence.listCustomTemplates();
+    const tpl = list.find(c => c.id === customId);
+    if (!tpl) return;
+    const fresh = ProjectState.createBlankState('T01', tpl.ratio || '4:5');
+    fresh.templateId = tpl.name;
+    ProjectState.setState(fresh, { resetHistory: true });
+    ProjectState.applyTemplate(tpl.name, { slots: tpl.slots, texts: tpl.textElements }, tpl.layoutSettings);
+    enterEditor();
+    goStep('content');
+  }
+
+  async function deleteCustomTpl(id) {
+    await ProjectPersistence.deleteCustomTemplate(id);
+    showHome();
+  }
+
+  async function openSavedProject(projectId) {
+    try {
+      const loaded = await ProjectPersistence.loadProjectIntoSession(projectId);
+      ProjectState.setState(loaded, { resetHistory: true, skipAutoSave: true, skipSaveStatus: true });
+      ProjectState.setSaveStatus('saved');
+      enterEditor();
+      goStep('content');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function duplicateSavedProject(projectId) {
+    const loaded = await ProjectPersistence.loadProjectIntoSession(projectId);
+    const copy = JSON.parse(JSON.stringify(loaded));
+    const newId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    copy.projectId = newId;
+    copy.name = `${copy.name} (Copy)`;
+
+    // Clone assets into the new project scope for strict isolation (A02)
+    for (const slot of copy.slots) {
+      if (slot.assetId) {
+        const entry = ImageSlotManager.getAsset(slot.assetId);
+        if (entry && entry.blob) {
+          const clonedAsset = await ImageSlotManager.registerAsset(entry.blob, entry.fileName, newId);
+          slot.assetId = clonedAsset.assetId;
+        }
+      }
+    }
+    await ProjectPersistence.saveProject(copy);
+    ImageSlotManager.clearAll();
+    showHome();
+  }
+
+  async function deleteSavedProject(projectId) {
+    const msg = Localization.getLang() === 'ar' ? 'هل أنت متأكد من حذف هذا المشروع؟' : 'Delete this project permanently?';
+    if (!confirm(msg)) return;
+    await ProjectPersistence.deleteProject(projectId);
+    showHome();
+  }
+
+  async function handleImportProject(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const imported = await ProjectPersistence.importProjectJSON(file);
+      ProjectState.setState(imported, { resetHistory: true });
+      enterEditor();
+      showToast(Localization.getLang() === 'ar' ? 'تم استيراد المشروع والتحقق منه بنجاح' : 'Project validated and imported');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function goStep(step) {
+    document.querySelectorAll('.step-btn').forEach(b => b.classList.toggle('active', b.dataset.step === step));
+    if (step === 'ratio') {
+      switchLeftTab('ratios');
+      setMobileDrawer('left');
+    } else if (step === 'template') {
+      switchLeftTab('templates');
+      setMobileDrawer('left');
+    } else if (step === 'content') {
+      switchRightTab('texts');
+      setMobileDrawer('canvas');
+    } else if (step === 'style') {
+      switchRightTab('design');
+      setMobileDrawer('right');
+    }
+  }
+
+  function setMobileDrawer(view) {
+    document.querySelectorAll('.mobile-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mview === view));
+    document.getElementById('leftPanel').classList.toggle('mobile-open', view === 'left');
+    document.getElementById('rightPanel').classList.toggle('mobile-open', view === 'right');
+  }
+
+  function switchLeftTab(tab) {
+    activeLeftTab = tab;
+    document.querySelectorAll('[data-ltab]').forEach(b => b.classList.toggle('active', b.dataset.ltab === tab));
+    renderLeftPanel();
+  }
+
+  function switchRightTab(tab) {
+    activeRightTab = tab;
+    document.querySelectorAll('[data-rtab]').forEach(b => b.classList.toggle('active', b.dataset.rtab === tab));
+    renderRightPanel();
+  }
+
+  function renderLeftPanel() {
+    const body = document.getElementById('leftPanelBody');
+    const state = ProjectState.getState();
+    const isAr = Localization.getLang() === 'ar';
+
+    if (activeLeftTab === 'ratios') {
+      let html = '';
+      for (const group of TemplateSchema.RATIO_PRESETS) {
+        html += `<div class="control-group"><div class="control-label">${Localization.t(group.group)}</div><div class="row-3">`;
+        for (const item of group.items) {
+          const isAct = state.canvas.ratio === item.id;
+          html += `<button class="ratio-pill ${isAct ? 'active' : ''}" onclick="ProjectState.setCanvasSize('${item.id}'); UIController.autoCloseMobileDrawer();">
+            <div>${item.label}</div>
+            <div style="font-size:10px; opacity:0.75;">${item.w}×${item.h}</div>
+          </button>`;
+        }
+        html += `</div></div>`;
+      }
+      html += `
+        <div class="control-group" style="border-top:1px solid var(--border-glass); padding-top:12px;">
+          <div class="control-label">${isAr ? 'مقاس مخصص بالبكسل' : 'Custom Pixel Size'}</div>
+          <div class="row-2">
+            <input type="number" class="input" id="customWInput" value="${state.canvas.width}" min="200" max="6000" placeholder="${Localization.t('customWidth')}" />
+            <input type="number" class="input" id="customHInput" value="${state.canvas.height}" min="200" max="6000" placeholder="${Localization.t('customHeight')}" />
+          </div>
+          <button class="btn btn-primary" onclick="UIController.applyCustomCanvasSize()">${Localization.t('applyCustomSize')}</button>
+        </div>`;
+      body.innerHTML = html;
+    } else if (activeLeftTab === 'templates') {
+      const all = TemplateRegistry.getAll();
+      const groups = ['groupA', 'groupB', 'groupC'];
+      let html = `
+        <button class="btn btn-gradient" onclick="UIController.openSaveTemplateModal()">
+          ⭐ ${isAr ? 'حفظ التخطيط الحالي كقالب مخصص' : 'Save Current Layout as Template'}
+        </button>`;
+      for (const g of groups) {
+        const list = all.filter(t => t.group === g);
+        html += `<div class="control-group"><div class="control-label">${Localization.t(g)}</div><div class="tpl-grid">`;
+        for (const tpl of list) {
+          const isAct = state.templateId === tpl.id;
+          html += `
+            <button class="tpl-card ${isAct ? 'active' : ''}" onclick="ProjectState.applyTemplate('${tpl.id}'); UIController.autoCloseMobileDrawer();">
+              <div class="tpl-thumb">${TemplateRegistry.renderThumbnailSVG(tpl)}</div>
+              <div class="tpl-name">${tpl.id}: ${isAr ? tpl.nameAr : tpl.nameEn}</div>
+              <div class="tpl-meta">🖼️ ${tpl.slotCount} • ✍️ ${tpl.textCount}</div>
+            </button>`;
+        }
+        html += `</div></div>`;
+      }
+      body.innerHTML = html;
+    } else if (activeLeftTab === 'custom') {
+      body.innerHTML = `
+        <div class="control-group">
+          <label class="control-label">${isAr ? 'عدد الصور المصغرة (0 - 12)' : 'Thumbnail Count (0 - 12)'}</label>
+          <input type="number" class="input" id="dynThumbCount" min="0" max="12" value="4" />
+        </div>
+        <div class="control-group">
+          <label class="control-label">${isAr ? 'موضع المصغرات' : 'Thumbnails Position'}</label>
+          <select class="select" id="dynThumbPos">
+            <option value="bottom">${isAr ? 'أسفل الصورة الرئيسية' : 'Bottom'}</option>
+            <option value="side">${isAr ? 'جانب الصورة الرئيسية' : 'Side'}</option>
+            <option value="both">${isAr ? 'جانب وأسفل' : 'Side & Bottom'}</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span>${isAr ? 'حجم الصورة الرئيسية' : 'Hero Image Size'}</span><span id="dynHeroRatioVal">72%</span></label>
+          <input type="range" id="dynHeroRatio" min="0.45" max="0.82" step="0.02" value="0.72" oninput="document.getElementById('dynHeroRatioVal').textContent=Math.round(this.value*100)+'%'" />
+        </div>
+        <div class="control-group">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="dynHasHero" checked />
+            <span>${isAr ? 'تضمين صورة رئيسية كبيرة' : 'Include Main Hero Image'}</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="dynHasDesc" checked />
+            <span>${isAr ? 'إضافة قسم وصف المنتج' : 'Include Description Area'}</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="dynHasCaptions" />
+            <span>${isAr ? 'شبكة عينات مع أسماء أسفل كل صورة' : 'Labeled Swatch Grid Mode'}</span>
+          </label>
+        </div>
+        <button class="btn btn-primary" onclick="UIController.applyDynamicGrid()">
+          ${isAr ? 'توليد وتطبيق التخطيط المخصص' : 'Generate & Apply Custom Layout'}
+        </button>`;
+    }
+  }
+
+  function autoCloseMobileDrawer() {
+    if (window.innerWidth <= 920) {
+      setMobileDrawer('canvas');
+    }
+  }
+
+  function applyCustomCanvasSize() {
+    const w = Math.max(200, Math.min(6000, parseInt(document.getElementById('customWInput').value, 10) || 1080));
+    const h = Math.max(200, Math.min(6000, parseInt(document.getElementById('customHInput').value, 10) || 1350));
+    ProjectState.setCanvasSize('custom', w, h);
+    autoCloseMobileDrawer();
+  }
+
+  function applyDynamicGrid() {
+    const thumbCount = Math.max(0, Math.min(12, parseInt(document.getElementById('dynThumbCount').value, 10) || 0));
+    const thumbPos = document.getElementById('dynThumbPos').value;
+    const heroRatio = parseFloat(document.getElementById('dynHeroRatio').value) || 0.72;
+    const hasHero = document.getElementById('dynHasHero').checked;
+    const hasDesc = document.getElementById('dynHasDesc').checked;
+    const hasCaptions = document.getElementById('dynHasCaptions').checked;
+
+    const layout = TemplateRegistry.generateLayout({
+      hasHero,
+      heroRatio,
+      thumbCount,
+      thumbPos,
+      hasDesc,
+      hasCaptions,
+      isGridOnly: !hasHero && hasCaptions,
+      cols: 3,
+      rows: Math.max(1, Math.ceil(thumbCount / 3))
+    });
+    ProjectState.applyTemplate('CUSTOM', layout);
+    autoCloseMobileDrawer();
+    showToast(Localization.getLang() === 'ar' ? 'تم توليد التخطيط المخصص' : 'Custom layout applied');
+  }
+
+  function renderRightPanel() {
+    const body = document.getElementById('rightPanelBody');
+    const state = ProjectState.getState();
+    const isAr = Localization.getLang() === 'ar';
+
+    if (activeRightTab === 'texts') {
+      let html = `
+        <div style="display:flex; gap:6px;">
+          <select class="select" id="newTextTypeSelect">
+            ${TextElementManager.FIELD_TYPES.map(f => `<option value="${f.id}">${isAr ? f.ar : f.en}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary" onclick="UIController.addNewTextField()">+ ${isAr ? 'إضافة' : 'Add'}</button>
+        </div>`;
+
+      if (!state.textElements.length) {
+        html += `<div style="color:var(--text-secondary); font-size:12px;">${isAr ? 'لا توجد حقول نصية في هذا القالب. يمكنك إضافة حقل من الأعلى.' : 'No text fields in this template. Add one above.'}</div>`;
+      }
+
+      for (const txt of state.textElements) {
+        const isSel = ProjectState.getSelectedTextId() === txt.id;
+        html += `
+          <div class="text-card-item ${isSel ? 'selected' : ''}" data-txt-card="${txt.id}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:12px;">${isAr ? txt.labelAr : txt.labelEn}</strong>
+              <div style="display:flex; gap:4px;">
+                <button class="btn" style="padding:3px 7px; font-size:11px;" onclick="ProjectState.updateText('${txt.id}', {visible: ${!txt.visible}})">${txt.visible ? '👁️' : '🚫'}</button>
+                <button class="btn" style="padding:3px 7px; font-size:11px;" onclick="UIController.removeTextField('${txt.id}')">✕</button>
+              </div>
+            </div>
+            <textarea class="textarea" rows="2" oninput="ProjectState.updateText('${txt.id}', {text: this.value}, {isTyping: true})">${escapeHtml(txt.text)}</textarea>
+            <div class="row-3">
+              <input type="number" class="input" value="${txt.fontSize}" min="10" max="140" title="Font Size" oninput="ProjectState.updateText('${txt.id}', {fontSize: parseInt(this.value,10)||24}, {isTyping: true})" />
+              <input type="color" class="input" style="padding:2px; height:34px;" value="${txt.color}" title="Text Color" oninput="ProjectState.updateText('${txt.id}', {color: this.value}, {isTyping: true})" />
+              <select class="select" onchange="ProjectState.updateText('${txt.id}', {align: this.value})">
+                <option value="right" ${txt.align === 'right' ? 'selected' : ''}>${isAr ? 'يمين' : 'Right'}</option>
+                <option value="center" ${txt.align === 'center' ? 'selected' : ''}>${isAr ? 'وسط' : 'Center'}</option>
+                <option value="left" ${txt.align === 'left' ? 'selected' : ''}>${isAr ? 'يسار' : 'Left'}</option>
+              </select>
+            </div>
+            <div class="row-3">
+              <button class="btn" style="font-size:11px;" onclick="ProjectState.updateText('${txt.id}', {fontWeight: '${txt.fontWeight === 'bold' ? 'normal' : 'bold'}'})">
+                ${txt.fontWeight === 'bold' ? 'B (غامق)' : 'Normal'}
+              </button>
+              <input type="color" class="input" style="padding:2px; height:32px;" value="${txt.bgColor.startsWith('#') ? txt.bgColor : '#f4f2fa'}" title="Card Background" oninput="ProjectState.updateText('${txt.id}', {bgColor: this.value}, {isTyping: true})" />
+              <input type="number" class="input" value="${txt.padding || 8}" min="0" max="50" title="Padding" oninput="ProjectState.updateText('${txt.id}', {padding: parseInt(this.value,10)||0}, {isTyping: true})" />
+            </div>
+          </div>`;
+      }
+      body.innerHTML = html;
+    } else if (activeRightTab === 'design') {
+      const s = state.layoutSettings;
+      body.innerHTML = `
+        <div class="control-group">
+          <label class="control-label">${isAr ? 'نوع الخلفية' : 'Background Type'}</label>
+          <select class="select" onchange="ProjectState.updateLayoutSettings({bgType: this.value}, {rerenderRight: true})">
+            <option value="solid" ${s.bgType === 'solid' ? 'selected' : ''}>${isAr ? 'لون موحد' : 'Solid Color'}</option>
+            <option value="gradient" ${s.bgType === 'gradient' ? 'selected' : ''}>${isAr ? 'تدرج لوني' : 'Gradient'}</option>
+            <option value="transparent" ${s.bgType === 'transparent' ? 'selected' : ''}>${isAr ? 'شفاف (PNG)' : 'Transparent (PNG)'}</option>
+          </select>
+        </div>
+        <div class="row-2">
+          <div class="control-group">
+            <label class="control-label">${isAr ? 'لون الخلفية' : 'Primary Color'}</label>
+            <input type="color" class="input" style="height:36px; padding:2px;" value="${s.bgColor}" oninput="ProjectState.updateLayoutSettings({bgColor: this.value}, {isRangeDrag: true})" />
+          </div>
+          ${s.bgType === 'gradient' ? `
+          <div class="control-group">
+            <label class="control-label">${isAr ? 'نهاية التدرج' : 'Gradient End'}</label>
+            <input type="color" class="input" style="height:36px; padding:2px;" value="${s.bgGradientEnd}" oninput="ProjectState.updateLayoutSettings({bgGradientEnd: this.value}, {isRangeDrag: true})" />
+          </div>` : ''}
+        </div>
+        <div class="control-group">
+          <label class="control-label">${isAr ? 'الخانات الفارغة عند التصدير' : 'Empty Slots in Export'}</label>
+          <select class="select" onchange="ProjectState.updateLayoutSettings({emptySlotMode: this.value})">
+            <option value="transparent" ${s.emptySlotMode !== 'framed' ? 'selected' : ''}>${isAr ? 'تجاهل الخانات الفارغة (إظهار الخلفية)' : 'Ignore Empty Slots (Show Background)'}</option>
+            <option value="framed" ${s.emptySlotMode === 'framed' ? 'selected' : ''}>${isAr ? 'إبقاء إطار فارغ مصمم' : 'Keep Styled Empty Frame'}</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span>${isAr ? 'الهوامش الخارجية' : 'Outer Margin'}</span><span id="lblMarginVal">${Math.round(s.margin * 100)}%</span></label>
+          <input type="range" min="0" max="0.12" step="0.005" value="${s.margin}" oninput="document.getElementById('lblMarginVal').textContent=Math.round(this.value*100)+'%'; ProjectState.updateLayoutSettings({margin: parseFloat(this.value)}, {isRangeDrag: true})" />
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span>${isAr ? 'المسافة بين الصور' : 'Spacing Gap'}</span><span id="lblGapVal">${Math.round(s.gap * 1000)}</span></label>
+          <input type="range" min="0" max="0.06" step="0.002" value="${s.gap}" oninput="document.getElementById('lblGapVal').textContent=Math.round(this.value*1000); ProjectState.updateLayoutSettings({gap: parseFloat(this.value)}, {isRangeDrag: true})" />
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span>${isAr ? 'استدارة الزوايا' : 'Corner Radius'}</span><span id="lblRadiusVal">${s.borderRadius}px</span></label>
+          <input type="range" min="0" max="60" step="2" value="${s.borderRadius}" oninput="document.getElementById('lblRadiusVal').textContent=this.value+'px'; ProjectState.updateLayoutSettings({borderRadius: parseInt(this.value,10)}, {isRangeDrag: true})" />
+        </div>
+        <div class="row-2">
+          <div class="control-group">
+            <label class="control-label">${isAr ? 'سمك الإطار' : 'Border Width'}</label>
+            <input type="number" class="input" min="0" max="20" value="${s.borderWidth}" oninput="ProjectState.updateLayoutSettings({borderWidth: parseInt(this.value,10)||0}, {isRangeDrag: true})" />
+          </div>
+          <div class="control-group">
+            <label class="control-label">${isAr ? 'لون الإطار' : 'Border Color'}</label>
+            <input type="color" class="input" style="height:36px; padding:2px;" value="${s.borderColor}" oninput="ProjectState.updateLayoutSettings({borderColor: this.value}, {isRangeDrag: true})" />
+          </div>
+        </div>
+        <div class="control-group">
+          <label class="control-label"><span>${isAr ? 'الظل الناعم' : 'Drop Shadow'}</span><span id="lblShadowVal">${s.shadowBlur}</span></label>
+          <input type="range" min="0" max="40" step="2" value="${s.shadowBlur}" oninput="document.getElementById('lblShadowVal').textContent=this.value; ProjectState.updateLayoutSettings({shadowBlur: parseInt(this.value,10)}, {isRangeDrag: true})" />
+        </div>`;
+    } else if (activeRightTab === 'project') {
+      body.innerHTML = `
+        <div class="control-group">
+          <label class="control-label">${isAr ? 'اسم المشروع' : 'Project Name'}</label>
+          <input type="text" class="input" value="${escapeHtml(state.name)}" oninput="ProjectState.getState().name = this.value; ProjectState.setSaveStatus('unsaved');" onchange="UIController.saveCurrentProject(true)" />
+        </div>
+        <button class="btn btn-primary" onclick="UIController.saveCurrentProject(true)">💾 ${isAr ? 'حفظ المشروع محلياً الآن' : 'Save Project Locally'}</button>
+        <button class="btn btn-gradient" onclick="UIController.openSaveTemplateModal()">⭐ ${isAr ? 'حفظ كتوزيع قالب مخصص' : 'Save as Custom Template'}</button>
+        <button class="btn" onclick="ProjectPersistence.exportProjectJSON(ProjectState.getState())">📦 ${isAr ? 'تصدير نسخة احتياطية JSON' : 'Export JSON Backup'}</button>
+        <div style="font-size:11px; color:var(--text-muted); line-height:1.5;">
+          ${isAr
+            ? 'يتم حفظ كل مشروع وصوره الأصلية في نطاق معزول داخل IndexedDB مع التحقق من الاسترجاع.'
+            : 'Each project and its original images are stored in an isolated scope inside IndexedDB with read-back verification.'}
+        </div>`;
+    }
+  }
+
+  function addNewTextField() {
+    const type = document.getElementById('newTextTypeSelect').value;
+    const field = TextElementManager.createField(type);
+    const state = ProjectState.getState();
+    state.textElements.push(field);
+    ProjectState.setState(state);
+    renderRightPanel();
+  }
+
+  function removeTextField(id) {
+    const state = ProjectState.getState();
+    state.textElements = state.textElements.filter(t => t.id !== id);
+    ProjectState.setState(state);
+    renderRightPanel();
+  }
+
+  /* ==========================================================================
+     CUSTOM TEMPLATE SAVING (B05)
+     ========================================================================== */
+  function openSaveTemplateModal() {
+    document.getElementById('customTplNameInput').value = '';
+    document.getElementById('saveTemplateModal').classList.add('open');
+  }
+
+  async function confirmSaveCustomTemplate() {
+    const isAr = Localization.getLang() === 'ar';
+    const rawName = document.getElementById('customTplNameInput').value.trim();
+    if (!rawName) {
+      showToast(isAr ? 'يرجى إدخال اسم للقالب' : 'Please enter a template name');
+      return;
+    }
+    const keepText = document.getElementById('customTplKeepText').checked;
+    const state = ProjectState.getState();
+
+    // Strip actual project images; keep pure layout geometry & styling
+    const templateRecord = {
+      id: `ctpl_${Date.now()}`,
+      name: rawName,
+      ratio: state.canvas.ratio,
+      slots: state.slots.map(s => ({
+        slotId: s.slotId,
+        role: s.role,
+        rect: { ...s.rect }
+      })),
+      textElements: keepText ? JSON.parse(JSON.stringify(state.textElements)) : [],
+      layoutSettings: JSON.parse(JSON.stringify(state.layoutSettings)),
+      createdAt: new Date().toISOString()
+    };
+
+    await ProjectPersistence.saveCustomTemplate(templateRecord);
+    closeModal('saveTemplateModal');
+    showToast(isAr ? 'تم حفظ القالب المخصص بنجاح في المعرض' : 'Custom template saved to gallery');
+  }
+
+  /* ==========================================================================
+     CANVAS & INTERACTIVE OVERLAY RENDERING
+     ========================================================================== */
+  function renderCanvasAndOverlay() {
+    const state = ProjectState.getState();
+    const stage = document.getElementById('stageArea');
+    const wrapper = document.getElementById('canvasWrapper');
+    const canvas = document.getElementById('compositionCanvas');
+    const overlay = document.getElementById('editorOverlay');
+
+    if (!stage || !wrapper || !canvas) return;
+
+    const padW = window.innerWidth <= 920 ? 24 : 48;
+    const padH = window.innerWidth <= 920 ? 24 : 48;
+    const availW = Math.max(200, stage.clientWidth - padW);
+    const availH = Math.max(200, stage.clientHeight - padH);
+
+    const aspect = state.canvas.width / state.canvas.height;
+    let dispW = availW;
+    let dispH = dispW / aspect;
+    if (dispH > availH) {
+      dispH = availH;
+      dispW = dispH * aspect;
+    }
+
+    wrapper.style.width = `${Math.round(dispW)}px`;
+    wrapper.style.height = `${Math.round(dispH)}px`;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(dispW * dpr);
+    canvas.height = Math.round(dispH * dpr);
+    CompositionRenderer.render(canvas, state, { isExport: false });
+
+    const selSlotId = ProjectState.getSelectedSlotId();
+    let overlayHtml = '';
+
+    for (const slot of state.slots) {
+      const px = CompositionRenderer.computeSlotPixelRect(slot, dispW, dispH, state.layoutSettings);
+      const hasImg = Boolean(slot.assetId && ImageSlotManager.getAsset(slot.assetId));
+      const isSel = selSlotId === slot.slotId;
+
+      overlayHtml += `
+        <div class="slot-overlay ${isSel ? 'selected' : ''}"
+             style="left:${px.x}px; top:${px.y}px; width:${px.w}px; height:${px.h}px;"
+             onclick="UIController.handleSlotClick(event, '${slot.slotId}', ${hasImg})">
+          ${!hasImg ? `<div class="slot-empty-cta"><span>+</span><span>${Localization.t('addPhoto')}</span></div>` : ''}
+          ${hasImg && isSel ? `
+            <div class="slot-toolbar" onclick="event.stopPropagation()">
+              <button class="slot-tool-btn" title="Edit / Crop / Rotate" onclick="UIController.openImageEditor('${slot.slotId}')">✏️</button>
+              <button class="slot-tool-btn" title="Replace" onclick="UIController.openSlotSourceModal('${slot.slotId}')">🔄</button>
+              <button class="slot-tool-btn" title="Zoom In" onclick="UIController.quickZoomSlot('${slot.slotId}', 0.15)">➕</button>
+              <button class="slot-tool-btn" title="Zoom Out" onclick="UIController.quickZoomSlot('${slot.slotId}', -0.15)">➖</button>
+              <button class="slot-tool-btn" title="Rotate 90°" onclick="UIController.quickRotateSlot('${slot.slotId}')">↻</button>
+              <button class="slot-tool-btn" title="Reset" onclick="UIController.quickResetSlot('${slot.slotId}')">↺</button>
+              <button class="slot-tool-btn danger" title="Remove" onclick="UIController.removeSlotImage('${slot.slotId}')">✕</button>
+            </div>` : ''}
+        </div>`;
+    }
+
+    overlay.innerHTML = overlayHtml;
+  }
+
+  function handleSlotClick(event, slotId, hasImg) {
+    event.stopPropagation();
+    if (!hasImg) {
+      openSlotSourceModal(slotId);
+    } else {
+      ProjectState.setSelectedSlotId(slotId);
+    }
+  }
+
+  function openSlotSourceModal(slotId) {
+    targetSlotIdForUpload = slotId;
+    document.getElementById('projectAssetsList').style.display = 'none';
+    document.getElementById('slotActionModal').classList.add('open');
+  }
+
+  function triggerSlotCamera() {
+    document.getElementById('slotCameraInput').click();
+  }
+
+  function triggerSlotGallery() {
+    document.getElementById('slotGalleryInput').click();
+  }
+
+  async function handleSlotFileSelected(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file || !targetSlotIdForUpload) return;
+
+    try {
+      const projectId = ProjectState.getState().projectId;
+      const asset = await ImageSlotManager.registerAsset(file, file.name, projectId);
+      ProjectState.updateSlot(targetSlotIdForUpload, {
+        assetId: asset.assetId,
+        fileName: asset.fileName,
+        naturalWidth: asset.width,
+        naturalHeight: asset.height,
+        mimeType: asset.mimeType,
+        transform: TemplateSchema.DEFAULT_TRANSFORM()
+      });
+      ProjectState.setSelectedSlotId(targetSlotIdForUpload);
+      closeModal('slotActionModal');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function openProjectAssetsPicker() {
+    const container = document.getElementById('projectAssetsList');
+    const projectId = ProjectState.getState().projectId;
+    const assets = ImageSlotManager.getProjectAssets(projectId);
+    container.style.display = 'block';
+    if (!assets.length) {
+      container.innerHTML = `<div style="font-size:12px; color:var(--text-secondary); text-align:center;">${Localization.getLang() === 'ar' ? 'لا توجد صور مرفوعة في هذا المشروع بعد.' : 'No images uploaded in this project yet.'}</div>`;
+      return;
+    }
+    container.innerHTML = `<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;">
+      ${assets.map(a => `
+        <button style="border:1px solid var(--border-glass); border-radius:8px; overflow:hidden; aspect-ratio:1/1;" onclick="UIController.assignExistingAsset('${a.assetId}')">
+          <img src="${a.objectUrl}" style="width:100%; height:100%; object-fit:cover;" />
+        </button>`).join('')}
+    </div>`;
+  }
+
+  function assignExistingAsset(assetId) {
+    const asset = ImageSlotManager.getAsset(assetId);
+    if (!asset || !targetSlotIdForUpload) return;
+    ProjectState.updateSlot(targetSlotIdForUpload, {
+      assetId: asset.assetId,
+      fileName: asset.fileName,
+      naturalWidth: asset.width,
+      naturalHeight: asset.height,
+      mimeType: asset.mimeType,
+      transform: TemplateSchema.DEFAULT_TRANSFORM()
+    });
+    ProjectState.setSelectedSlotId(targetSlotIdForUpload);
+    closeModal('slotActionModal');
+  }
+
+  function quickZoomSlot(slotId, delta) {
+    const slot = ProjectState.getState().slots.find(s => s.slotId === slotId);
+    if (!slot) return;
+    const nextZoom = Math.max(0.5, Math.min(4, +(slot.transform.zoom + delta).toFixed(2)));
+    ProjectState.updateSlot(slotId, { transform: { ...slot.transform, zoom: nextZoom } });
+  }
+
+  function quickRotateSlot(slotId) {
+    const slot = ProjectState.getState().slots.find(s => s.slotId === slotId);
+    if (!slot) return;
+    const nextRot = ((slot.transform.rotation || 0) + 90) % 360;
+    ProjectState.updateSlot(slotId, { transform: { ...slot.transform, rotation: nextRot } });
+  }
+
+  function quickResetSlot(slotId) {
+    ProjectState.updateSlot(slotId, { transform: TemplateSchema.DEFAULT_TRANSFORM() });
+  }
+
+  function removeSlotImage(slotId) {
+    ProjectState.updateSlot(slotId, {
+      assetId: null,
+      fileName: '',
+      naturalWidth: 0,
+      naturalHeight: 0,
+      mimeType: '',
+      transform: TemplateSchema.DEFAULT_TRANSFORM()
+    });
+  }
+
+  /* ==========================================================================
+     MODAL IMAGE EDITOR (DRAG PAN + 2-FINGER PINCH ZOOM)
+     ========================================================================== */
+  function openImageEditor(slotId) {
+    const slot = ProjectState.getState().slots.find(s => s.slotId === slotId);
+    if (!slot || !slot.assetId) return;
+    editingSlotId = slotId;
+    tempTransform = { ...slot.transform };
+    syncEditorControlsUI();
+    document.getElementById('imageEditorModal').classList.add('open');
+    renderSlotEditPreview();
+  }
+
+  function syncEditorControlsUI() {
+    if (!tempTransform) return;
+    document.getElementById('editZoomRange').value = tempTransform.zoom;
+    document.getElementById('editZoomVal').textContent = `${Math.round(tempTransform.zoom * 100)}%`;
+    document.getElementById('editPanXRange').value = tempTransform.panX;
+    document.getElementById('editPanXVal').textContent = `${Math.round(tempTransform.panX)}%`;
+    document.getElementById('editPanYRange').value = tempTransform.panY;
+    document.getElementById('editPanYVal').textContent = `${Math.round(tempTransform.panY)}%`;
+  }
+
+  function updateEditingTransform(patch) {
+    if (!tempTransform) return;
+    Object.assign(tempTransform, patch);
+    syncEditorControlsUI();
+    renderSlotEditPreview();
+  }
+
+  function rotateEditingImage(deg) {
+    if (!tempTransform) return;
+    tempTransform.rotation = (tempTransform.rotation + deg) % 360;
+    renderSlotEditPreview();
+  }
+
+  function toggleFlipEditingImage(axis) {
+    if (!tempTransform) return;
+    tempTransform[axis] = !tempTransform[axis];
+    renderSlotEditPreview();
+  }
+
+  function resetEditingTransform() {
+    tempTransform = TemplateSchema.DEFAULT_TRANSFORM();
+    syncEditorControlsUI();
+    renderSlotEditPreview();
+  }
+
+  function renderSlotEditPreview() {
+    const canvas = document.getElementById('slotEditPreviewCanvas');
+    const ctx = canvas.getContext('2d');
+    const slot = ProjectState.getState().slots.find(s => s.slotId === editingSlotId);
+    if (!slot) return;
+    const asset = ImageSlotManager.getAsset(slot.assetId);
+    if (!asset) return;
+
+    const state = ProjectState.getState();
+    const slotAspect = (slot.rect.w * state.canvas.width) / (slot.rect.h * state.canvas.height);
+    let boxW = 300;
+    let boxH = boxW / slotAspect;
+    if (boxH > 300) {
+      boxH = 300;
+      boxW = boxH * slotAspect;
+    }
+    canvas.width = Math.round(boxW);
+    canvas.height = Math.round(boxH);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ImageTransform.drawTransformedImage(ctx, asset.img, 0, 0, canvas.width, canvas.height, tempTransform);
+  }
+
+  function setupSlotEditorGestures() {
+    const canvas = document.getElementById('slotEditPreviewCanvas');
+    const activePointers = new Map();
+    let startX = 0, startY = 0, origPanX = 0, origPanY = 0;
+    let initialPinchDist = 0, initialPinchZoom = 1;
+
+    function getPinchDistance() {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+
+    canvas.addEventListener('pointerdown', e => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+      if (activePointers.size === 1) {
+        startX = e.clientX;
+        startY = e.clientY;
+        origPanX = tempTransform ? tempTransform.panX : 0;
+        origPanY = tempTransform ? tempTransform.panY : 0;
+      } else if (activePointers.size === 2) {
+        initialPinchDist = getPinchDistance();
+        initialPinchZoom = tempTransform ? tempTransform.zoom : 1;
+      }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!activePointers.has(e.pointerId) || !tempTransform) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2 && initialPinchDist > 0) {
+        const currentDist = getPinchDistance();
+        const scaleRatio = currentDist / initialPinchDist;
+        tempTransform.zoom = Math.max(0.5, Math.min(4, +(initialPinchZoom * scaleRatio).toFixed(2)));
+        syncEditorControlsUI();
+        renderSlotEditPreview();
+      } else if (activePointers.size === 1) {
+        const dx = ((e.clientX - startX) / canvas.width) * 100;
+        const dy = ((e.clientY - startY) / canvas.height) * 100;
+        tempTransform.panX = Math.max(-100, Math.min(100, Math.round(origPanX + dx)));
+        tempTransform.panY = Math.max(-100, Math.min(100, Math.round(origPanY + dy)));
+        syncEditorControlsUI();
+        renderSlotEditPreview();
+      }
+    });
+
+    const releasePointer = e => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 1) {
+        const rem = Array.from(activePointers.values())[0];
+        startX = rem.x;
+        startY = rem.y;
+        origPanX = tempTransform ? tempTransform.panX : 0;
+        origPanY = tempTransform ? tempTransform.panY : 0;
+      }
+    };
+    canvas.addEventListener('pointerup', releasePointer);
+    canvas.addEventListener('pointercancel', releasePointer);
+  }
+
+  function commitEditingTransform() {
+    if (editingSlotId && tempTransform) {
+      ProjectState.updateSlot(editingSlotId, { transform: { ...tempTransform } });
+    }
+    closeModal('imageEditorModal');
+  }
+
+  /* ==========================================================================
+     EXPORT MODAL CONTROLS (PERSISTENT PREFERENCES A04)
+     ========================================================================== */
+  function openExportModal() {
+    const prefs = ProjectState.getState().exportSettings || TemplateSchema.DEFAULT_EXPORT_SETTINGS();
+    document.getElementById('exportFormatSelect').value = prefs.mimeType || 'image/png';
+    document.getElementById('exportScaleSelect').value = String(prefs.scale || 1);
+    document.getElementById('exportQualityRange').value = prefs.quality || 0.92;
+    document.getElementById('exportQualityVal').textContent = `${Math.round((prefs.quality || 0.92) * 100)}%`;
+    document.getElementById('exportFilenameInput').value = prefs.filename || 'magic-studio-template';
+
+    document.getElementById('exportModal').classList.add('open');
+    refreshExportPreview();
+  }
+
+  function syncExportPrefsAndRefresh() {
+    const mimeType = document.getElementById('exportFormatSelect').value;
+    const scale = parseFloat(document.getElementById('exportScaleSelect').value) || 1;
+    const quality = parseFloat(document.getElementById('exportQualityRange').value) || 0.92;
+    const filename = document.getElementById('exportFilenameInput').value || 'magic-studio-template';
+    ProjectState.updateExportSettings({ mimeType, scale, quality, filename });
+    refreshExportPreview();
+  }
+
+  function refreshExportPreview() {
+    const mimeType = document.getElementById('exportFormatSelect').value;
+    const scale = document.getElementById('exportScaleSelect').value;
+    const quality = document.getElementById('exportQualityRange').value;
+    const warnBox = document.getElementById('exportWarningBox');
+
+    const result = CompositionExporter.generateExport({ mimeType, scale, quality });
+    if (result.error) {
+      warnBox.style.display = 'block';
+      warnBox.textContent = result.error;
+      return;
+    }
+    if (result.warnings && result.warnings.length) {
+      warnBox.style.display = 'block';
+      warnBox.textContent = result.warnings.join(' ');
+    } else {
+      warnBox.style.display = 'none';
+    }
+
+    document.getElementById('exportDimensionsInfo').textContent = `${result.width} × ${result.height} px (${result.actualMime})`;
+    document.getElementById('exportPreviewImg').src = result.dataUrl;
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.remove('open');
+  }
+
+  function refreshAllViews(preservePanels = false) {
+    if (document.getElementById('homeView').style.display !== 'none') {
+      showHome();
+    } else {
+      if (!preservePanels) {
+        renderLeftPanel();
+        renderRightPanel();
+      }
+      renderCanvasAndOverlay();
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  return {
+    init,
+    toggleTheme,
+    showToast,
+    showHome,
+    startNewProject,
+    startFromCustomTemplate,
+    deleteCustomTpl,
+    openSavedProject,
+    duplicateSavedProject,
+    deleteSavedProject,
+    handleImportProject,
+    saveCurrentProject,
+    goStep,
+    setMobileDrawer,
+    autoCloseMobileDrawer,
+    switchLeftTab,
+    switchRightTab,
+    renderLeftPanel,
+    renderRightPanel,
+    applyCustomCanvasSize,
+    applyDynamicGrid,
+    addNewTextField,
+    removeTextField,
+    openSaveTemplateModal,
+    confirmSaveCustomTemplate,
+    handleSlotClick,
+    openSlotSourceModal,
+    triggerSlotCamera,
+    triggerSlotGallery,
+    handleSlotFileSelected,
+    openProjectAssetsPicker,
+    assignExistingAsset,
+    quickZoomSlot,
+    quickRotateSlot,
+    quickResetSlot,
+    removeSlotImage,
+    openImageEditor,
+    updateEditingTransform,
+    rotateEditingImage,
+    toggleFlipEditingImage,
+    resetEditingTransform,
+    commitEditingTransform,
+    openExportModal,
+    syncExportPrefsAndRefresh,
+    refreshExportPreview,
+    closeModal,
+    refreshAllViews
+  };
+})();
+
+window.addEventListener('DOMContentLoaded', () => UIController.init());
+</script>
+</body>
+</html>

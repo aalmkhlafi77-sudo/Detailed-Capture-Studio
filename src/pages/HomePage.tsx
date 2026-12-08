@@ -5,23 +5,27 @@ import { exportProjectArchiveZip, importProjectArchiveZip } from '../engine/arch
 import { useBlobUrl } from '../hooks/useBlobUrl';
 import { fmtBytes, fmtNum, fmtPct, getDict, translateCategory } from '../i18n/translations';
 import { deleteProjectCascade, duplicateProject, saveProject, type StorageSummary } from '../storage/projectDb';
+import { deleteTemplateProject, exportProjectJSON, importProjectJSON, saveTemplateProject, getTemplateAsset } from '../features/template-composer/storage/templateProjectStorage';
 import type { Language, ProjectRecord, ThemeMode } from '../types/project';
+import type { TemplateProjectRecord } from '../features/template-composer/types/template';
 
 interface HomePageProps {
   lang: Language;
   theme: ThemeMode;
   projects: ProjectRecord[];
+  templateProjects: TemplateProjectRecord[];
   storageSummary: StorageSummary | null;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onOpenNewDialog: () => void;
   onCreateDemoProject: () => Promise<void>;
   onOpenProject: (id: string) => void;
+  onOpenTemplateProject: (id: string) => void;
   onProjectsChanged: () => Promise<void>;
   onToast: (kind: 'info' | 'success' | 'warning' | 'error', text: string) => void;
 }
 
-const ProjectCard: React.FC<{
+const CaptureProjectCard: React.FC<{
   project: ProjectRecord;
   lang: Language;
   onOpen: () => void;
@@ -60,7 +64,6 @@ const ProjectCard: React.FC<{
           <img
             src={thumbUrl}
             alt={project.name}
-            referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
         ) : (
@@ -68,7 +71,9 @@ const ProjectCard: React.FC<{
             <Layers className="w-8 h-8" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[hsla(var(--foreground),0.18)] via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+        <span className="absolute top-2.5 start-2.5 px-2.5 py-1 rounded-full bg-[hsl(var(--primary))] text-white text-[10px] font-semibold shadow">
+          {lang === 'ar' ? 'تصوير فائق التفاصيل' : 'Detailed Capture'}
+        </span>
       </button>
 
       <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
@@ -113,20 +118,10 @@ const ProjectCard: React.FC<{
               </>
             )}
           </p>
-
-          {project.description && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))] line-clamp-2 leading-relaxed">
-              {project.description}
-            </p>
-          )}
         </div>
 
         <div className="pt-3 border-t border-[hsla(var(--border),0.7)] flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onOpen}
-            className="btn-primary px-4 py-2 text-xs whitespace-nowrap"
-          >
+          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap">
             <FolderOpen className="w-3.5 h-3.5" />
             <span>{dict.openProject}</span>
           </button>
@@ -138,7 +133,6 @@ const ProjectCard: React.FC<{
                 setDraftName(project.name);
                 setRenaming(true);
               }}
-              aria-label={`${dict.rename} '${project.name}'`}
               title={dict.rename}
               className="px-2.5 py-1.5 rounded-full text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))] hover:bg-[hsla(var(--primary),0.12)] transition-colors cursor-pointer"
             >
@@ -147,7 +141,6 @@ const ProjectCard: React.FC<{
             <button
               type="button"
               onClick={() => void onDuplicate()}
-              aria-label={`${dict.duplicate} '${project.name}'`}
               title={dict.duplicate}
               className="w-8 h-8 icon-btn"
             >
@@ -156,7 +149,6 @@ const ProjectCard: React.FC<{
             <button
               type="button"
               onClick={() => void onBackup()}
-              aria-label={`${dict.exportBackup} '${project.name}'`}
               title={dict.exportBackup}
               className="w-8 h-8 icon-btn"
             >
@@ -165,7 +157,124 @@ const ProjectCard: React.FC<{
             <button
               type="button"
               onClick={onRequestDelete}
-              aria-label={`${dict.deleteLabel} '${project.name}'`}
+              title={dict.deleteLabel}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.14)] transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+};
+
+const TemplateProjectCard: React.FC<{
+  project: TemplateProjectRecord;
+  lang: Language;
+  onOpen: () => void;
+  onRename: (newName: string) => Promise<void>;
+  onDuplicate: () => Promise<void>;
+  onBackup: () => Promise<void>;
+  onRequestDelete: () => void;
+}> = ({ project, lang, onOpen, onRename, onDuplicate, onBackup, onRequestDelete }) => {
+  const dict = getDict(lang);
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(project.name);
+
+  const slotCount = project.slots.length;
+  const filledCount = project.slots.filter((s) => s.assetId).length;
+
+  const commitRename = async () => {
+    const trimmed = draftName.trim();
+    if (trimmed && trimmed !== project.name) {
+      await onRename(trimmed);
+    }
+    setRenaming(false);
+  };
+
+  return (
+    <article className="product-card card-glow border border-[hsl(var(--border))] flex flex-col group">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="relative aspect-[16/10] w-full bg-[hsl(var(--muted))] overflow-hidden text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] cursor-pointer flex items-center justify-center"
+      >
+        <Sparkles className="w-10 h-10 text-[hsl(var(--accent))] opacity-60 group-hover:scale-110 transition-transform" />
+        <span className="absolute top-2.5 start-2.5 px-2.5 py-1 rounded-full bg-[hsl(var(--accent))] text-white text-[10px] font-semibold shadow">
+          {lang === 'ar' ? 'مصمم القوالب' : 'Template Composer'}
+        </span>
+      </button>
+
+      <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
+        <div className="space-y-1.5">
+          {renaming ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void commitRename();
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onBlur={() => void commitRename()}
+                autoFocus
+                className="flex-1 rounded-full border border-[hsl(var(--accent))] bg-[hsla(var(--muted),0.6)] px-3 py-1 text-sm font-semibold text-[hsl(var(--foreground))] outline-none"
+              />
+            </form>
+          ) : (
+            <h3 className="font-display text-lg font-semibold text-[hsl(var(--card-foreground))] group-hover:text-[hsl(var(--accent))] transition-colors truncate">
+              {project.name}
+            </h3>
+          )}
+
+          <p className="text-xs text-[hsl(var(--muted-foreground))] truncate tabular-nums">
+            <span>{project.canvas.ratio} ({project.canvas.width}×{project.canvas.height} px)</span>
+            <span aria-hidden="true"> · </span>
+            <span>{filledCount}/{slotCount} {lang === 'ar' ? 'صور مشغولة' : 'slots filled'}</span>
+          </p>
+        </div>
+
+        <div className="pt-3 border-t border-[hsla(var(--border),0.7)] flex items-center justify-between gap-2">
+          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap bg-gradient-to-r from-[hsl(var(--accent))] to-[hsl(var(--primary))]">
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>{dict.openProject}</span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDraftName(project.name);
+                setRenaming(true);
+              }}
+              title={dict.rename}
+              className="px-2.5 py-1.5 rounded-full text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.12)] transition-colors cursor-pointer"
+            >
+              {dict.rename}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onDuplicate()}
+              title={dict.duplicate}
+              className="w-8 h-8 icon-btn"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void onBackup()}
+              title={dict.exportBackup}
+              className="w-8 h-8 icon-btn"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onRequestDelete}
               title={dict.deleteLabel}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.14)] transition-colors cursor-pointer"
             >
@@ -182,61 +291,60 @@ export const HomePage: React.FC<HomePageProps> = ({
   lang,
   theme,
   projects,
+  templateProjects,
   storageSummary,
   onToggleLang,
   onToggleTheme,
   onOpenNewDialog,
   onCreateDemoProject,
   onOpenProject,
+  onOpenTemplateProject,
   onProjectsChanged,
   onToast,
 }) => {
   const dict = getDict(lang);
   const [query, setQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'updated' | 'name' | 'frames'>('updated');
-  const [deleteTarget, setDeleteTarget] = useState<ProjectRecord | null>(null);
+  const [sortBy, setSortBy] = useState<'updated' | 'name'>('updated');
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; type: 'capture' | 'template' } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
-  const [archiveImport, setArchiveImport] = useState<AbortController | null>(null);
 
-  const filtered = useMemo(() => {
+  const combinedProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = projects.filter(
-      (p) =>
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        translateCategory(p.category, lang).toLowerCase().includes(q)
+    const capMapped = projects.map((p) => ({ ...p, type: 'capture' as const }));
+    const tplMapped = templateProjects.map((p) => ({ ...p, type: 'template' as const }));
+    const all = [...capMapped, ...tplMapped].filter(
+      (p) => !q || p.name.toLowerCase().includes(q) || ('description' in p && p.description.toLowerCase().includes(q))
     );
-    return [...list].sort((a, b) => {
+    return all.sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name);
-      if (sortBy === 'frames') return b.frames.length - a.frames.length;
       return b.updatedAt.localeCompare(a.updatedAt);
     });
-  }, [projects, query, sortBy, lang]);
+  }, [projects, templateProjects, query, sortBy]);
 
   const handleImportDcap = async (file?: File) => {
-    if (!file || archiveImport) return;
-    const controller = new AbortController();
-    setArchiveImport(controller);
+    if (!file || busyAction) return;
     setBusyAction(true);
     try {
-      const imported = await importProjectArchiveZip(file, controller.signal);
-      await onProjectsChanged();
-      onToast('success', lang === 'ar' ? `تم استيراد ${imported.name}.` : `${imported.name} imported.`);
-      onOpenProject(imported.id);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        onToast('info', lang === 'ar' ? 'أُلغي استيراد النسخة الاحتياطية.' : 'Backup import cancelled.');
+      if (file.name.endsWith('.json') || file.type === 'application/json') {
+        const imported = await importProjectJSON(file);
+        await saveTemplateProject(imported.project, imported.assets);
+        await onProjectsChanged();
+        onToast('success', lang === 'ar' ? `تم استيراد قالب ${imported.project.name}.` : `Template ${imported.project.name} imported.`);
+        onOpenTemplateProject(imported.project.projectId);
       } else {
-        onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشل استيراد الأرشيف.' : 'Failed to import archive.');
+        const imported = await importProjectArchiveZip(file);
+        await onProjectsChanged();
+        onToast('success', lang === 'ar' ? `تم استيراد ${imported.name}.` : `${imported.name} imported.`);
+        onOpenProject(imported.id);
       }
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشل استيراد الملف.' : 'Import failed.');
     } finally {
-      setArchiveImport(null);
       setBusyAction(false);
     }
   };
 
-  const handleBackup = async (proj: ProjectRecord) => {
+  const handleBackupCapture = async (proj: ProjectRecord) => {
     try {
       const blob = await exportProjectArchiveZip(proj);
       const url = URL.createObjectURL(blob);
@@ -245,18 +353,28 @@ export const HomePage: React.FC<HomePageProps> = ({
       a.download = `${proj.name.replace(/\s+/g, '_')}.dcap.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      onToast(
-        'success',
-        lang === 'ar' ? `تم تنزيل النسخة الاحتياطية ${proj.name}.dcap.zip` : `${proj.name}.dcap.zip downloaded.`
-      );
+      onToast('success', lang === 'ar' ? `تم تنزيل النسخة الاحتياطية ${proj.name}.dcap.zip` : `${proj.name}.dcap.zip downloaded.`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : lang === 'ar' ? 'فشل تصدير النسخة الاحتياطية.' : 'Backup export failed.');
+      onToast('error', err instanceof Error ? err.message : 'Backup export failed.');
     }
   };
 
+  const handleBackupTemplate = async (proj: TemplateProjectRecord) => {
+    try {
+      await exportProjectJSON(proj, async (assetId) => {
+        const rec = await getTemplateAsset(assetId);
+        return rec ? { blob: rec.blob, fileName: rec.fileName, mimeType: rec.mimeType } : null;
+      });
+      onToast('success', lang === 'ar' ? `تم تنزيل قالب ${proj.name}.json` : `${proj.name}.json downloaded.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Template backup export failed.');
+    }
+  };
+
+  const totalCount = projects.length + templateProjects.length;
+
   return (
     <main className="flex-1 overflow-y-auto px-4 lg:px-8 py-7 max-w-7xl w-full mx-auto space-y-7">
-      {/* Studio Sub-Header & Controls */}
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[hsla(var(--border),0.6)]">
         <div className="space-y-2 max-w-2xl">
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[hsl(var(--foreground))] text-balance">
@@ -268,11 +386,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap"
-          >
+          <button type="button" onClick={onToggleLang} className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap">
             {lang === 'en' ? 'العربية (RTL)' : 'English (LTR)'}
           </button>
           <button
@@ -285,36 +399,25 @@ export const HomePage: React.FC<HomePageProps> = ({
             <span>{theme === 'dark' ? dict.themeLight : dict.themeDark}</span>
           </button>
           <PWAInstallButton lang={lang} />
-          <label className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap">
+          <label className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap cursor-pointer">
             <Upload className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
-            <span>{dict.importBackup}</span>
+            <span>{lang === 'ar' ? 'استيراد مشروع / قالب' : 'Import Project'}</span>
             <input
               type="file"
-              accept=".zip,.dcap.zip,application/zip"
+              accept=".zip,.dcap.zip,.json,application/zip,application/json"
               className="sr-only"
               disabled={busyAction}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = '';
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
                 void handleImportDcap(file);
               }}
             />
           </label>
-          {archiveImport && (
-            <button
-              type="button"
-              onClick={() => archiveImport.abort()}
-              className="btn-secondary px-3.5 py-2 text-xs"
-            >
-              <X className="w-3.5 h-3.5" />
-              {dict.cancel}
-            </button>
-          )}
         </div>
       </section>
 
-      {/* Search & Sort Bar */}
-      {projects.length > 0 && (
+      {totalCount > 0 && (
         <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-[hsl(var(--muted-foreground))] absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -329,31 +432,25 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void onCreateDemoProject()}
-              className="btn-secondary px-4 py-2 text-xs whitespace-nowrap"
-            >
+            <button type="button" onClick={() => void onCreateDemoProject()} className="btn-secondary px-4 py-2 text-xs whitespace-nowrap">
               <Sparkles className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
               <span>{dict.loadSampleSet}</span>
             </button>
 
             <select
-              aria-label={lang === 'ar' ? 'ترتيب المشاريع' : 'Sort projects'}
+              aria-label="Sort projects"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'updated' | 'name' | 'frames')}
+              onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
               className="rounded-full border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-4 py-2 text-xs font-medium focus:border-[hsl(var(--primary))] focus:outline-none"
             >
               <option value="updated">{dict.sortUpdated}</option>
               <option value="name">{dict.sortName}</option>
-              <option value="frames">{dict.sortFrames}</option>
             </select>
           </div>
         </section>
       )}
 
-      {/* Projects Grid or Gradient-Border Empty State */}
-      {projects.length === 0 ? (
+      {totalCount === 0 ? (
         <section className="gradient-border max-w-2xl mx-auto shadow-elevated">
           <div className="bg-[hsl(var(--card))] rounded-[calc(1.5rem-2px)] p-8 sm:p-12 text-center space-y-6">
             <div className="w-16 h-16 rounded-full gradient-bg text-white flex items-center justify-center mx-auto shadow-glow">
@@ -368,19 +465,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={onOpenNewDialog}
-                className="btn-primary px-6 py-3 text-sm"
-              >
+              <button type="button" onClick={onOpenNewDialog} className="btn-primary px-6 py-3 text-sm">
                 <Plus className="w-4 h-4" />
                 <span>{dict.createFirstProject}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void onCreateDemoProject()}
-                className="btn-secondary px-6 py-3 text-sm"
-              >
+              <button type="button" onClick={() => void onCreateDemoProject()} className="btn-secondary px-6 py-3 text-sm">
                 <Sparkles className="w-4 h-4 text-[hsl(var(--primary))]" />
                 <span>{dict.loadSampleProject}</span>
               </button>
@@ -389,29 +478,54 @@ export const HomePage: React.FC<HomePageProps> = ({
         </section>
       ) : (
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((proj) => (
-            <ProjectCard
-              key={proj.id}
-              project={proj}
-              lang={lang}
-              onOpen={() => onOpenProject(proj.id)}
-              onRename={async (newName) => {
-                await saveProject({ ...proj, name: newName });
-                await onProjectsChanged();
-              }}
-              onDuplicate={async () => {
-                await duplicateProject(proj.id);
-                await onProjectsChanged();
-                onToast('success', lang === 'ar' ? `تم نسخ مشروع "${proj.name}".` : `${proj.name} duplicated.`);
-              }}
-              onBackup={() => handleBackup(proj)}
-              onRequestDelete={() => setDeleteTarget(proj)}
-            />
-          ))}
+          {combinedProjects.map((proj) =>
+            proj.type === 'capture' ? (
+              <CaptureProjectCard
+                key={proj.id}
+                project={proj as ProjectRecord}
+                lang={lang}
+                onOpen={() => onOpenProject(proj.id)}
+                onRename={async (newName) => {
+                  await saveProject({ ...(proj as ProjectRecord), name: newName });
+                  await onProjectsChanged();
+                }}
+                onDuplicate={async () => {
+                  await duplicateProject(proj.id);
+                  await onProjectsChanged();
+                  onToast('success', lang === 'ar' ? `تم نسخ مشروع "${proj.name}".` : `${proj.name} duplicated.`);
+                }}
+                onBackup={() => handleBackupCapture(proj as ProjectRecord)}
+                onRequestDelete={() => setDeleteTarget({ id: proj.id, name: proj.name, type: 'capture' })}
+              />
+            ) : (
+              <TemplateProjectCard
+                key={(proj as TemplateProjectRecord).projectId}
+                project={proj as TemplateProjectRecord}
+                lang={lang}
+                onOpen={() => onOpenTemplateProject((proj as TemplateProjectRecord).projectId)}
+                onRename={async (newName) => {
+                  const tproj = proj as TemplateProjectRecord;
+                  await saveTemplateProject({ ...tproj, name: newName }, []);
+                  await onProjectsChanged();
+                }}
+                onDuplicate={async () => {
+                  const tproj = proj as TemplateProjectRecord;
+                  const newId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                  const copy = JSON.parse(JSON.stringify(tproj));
+                  copy.projectId = newId;
+                  copy.name = `${copy.name} (Copy)`;
+                  await saveTemplateProject(copy, []);
+                  await onProjectsChanged();
+                  onToast('success', lang === 'ar' ? `تم نسخ قالب "${proj.name}".` : `${proj.name} duplicated.`);
+                }}
+                onBackup={() => handleBackupTemplate(proj as TemplateProjectRecord)}
+                onRequestDelete={() => setDeleteTarget({ id: (proj as TemplateProjectRecord).projectId, name: proj.name, type: 'template' })}
+              />
+            )
+          )}
         </section>
       )}
 
-      {/* Storage Usage Footer */}
       {storageSummary && (
         <footer className="pt-5 border-t border-[hsla(var(--border),0.6)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[hsl(var(--muted-foreground))]">
           <div className="tabular-nums">
@@ -430,42 +544,32 @@ export const HomePage: React.FC<HomePageProps> = ({
         </footer>
       )}
 
-      {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 space-y-4 shadow-elevated"
-          >
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 space-y-4 shadow-elevated">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-semibold text-[hsl(var(--card-foreground))]">
                 {dict.deleteConfirmTitle}: {deleteTarget.name}
               </h2>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                aria-label={dict.cancel}
-                className="w-8 h-8 icon-btn"
-              >
+              <button type="button" onClick={() => setDeleteTarget(null)} aria-label={dict.cancel} className="w-8 h-8 icon-btn">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <p className="text-sm text-[hsl(var(--muted-foreground))]">{dict.deleteConfirmBody}</p>
             <div className="flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="btn-secondary px-4 py-2 text-sm"
-              >
+              <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary px-4 py-2 text-sm">
                 {dict.cancel}
               </button>
               <button
                 type="button"
                 onClick={async () => {
-                  const id = deleteTarget.id;
+                  const { id, type } = deleteTarget;
                   setDeleteTarget(null);
-                  await deleteProjectCascade(id);
+                  if (type === 'capture') {
+                    await deleteProjectCascade(id);
+                  } else {
+                    await deleteTemplateProject(id);
+                  }
                   await onProjectsChanged();
                   onToast('info', lang === 'ar' ? 'تم حذف المشروع.' : 'Project deleted.');
                 }}
