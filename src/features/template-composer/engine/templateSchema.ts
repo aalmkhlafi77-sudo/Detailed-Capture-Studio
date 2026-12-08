@@ -119,8 +119,40 @@ export function sanitizeColor(val: unknown, fallback = '#ffffff'): string {
   const s = String(val ?? '').trim();
   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return s;
   if (/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(\s*,\s*(0|1|0?\.\d+))?\s*\)$/.test(s)) return s;
-  if (s === 'transparent') return 'transparent';
+  if (s.toLowerCase() === 'transparent') return 'transparent';
   return fallback;
+}
+
+export const DEFAULT_VISIBLE_TEXT_BG = 'rgba(15, 11, 30, 0.78)';
+
+export function isTextBackgroundTransparent(txt: Pick<TextElementRecord, 'bgColor'>): boolean {
+  const bg = String(txt.bgColor ?? '').trim().toLowerCase();
+  return !bg || bg === 'transparent';
+}
+
+export function toggleTextBackgroundPatch(
+  txt: Pick<TextElementRecord, 'bgColor' | 'savedBgColor'>,
+  makeTransparent: boolean
+): Pick<TextElementRecord, 'bgColor' | 'savedBgColor'> {
+  const currentlyTransparent = isTextBackgroundTransparent(txt);
+  const preserved =
+    !currentlyTransparent
+      ? txt.bgColor
+      : txt.savedBgColor && txt.savedBgColor.trim().toLowerCase() !== 'transparent'
+        ? txt.savedBgColor
+        : DEFAULT_VISIBLE_TEXT_BG;
+
+  if (makeTransparent) {
+    return {
+      bgColor: 'transparent',
+      savedBgColor: preserved,
+    };
+  }
+
+  return {
+    bgColor: preserved,
+    savedBgColor: preserved,
+  };
 }
 
 const VALID_SHAPES = new Set<SlotShape>(['rect', 'circle', 'polygon']);
@@ -197,6 +229,7 @@ export function migrateTemplateProject(raw: any): TemplateProjectRecord {
       fontSize: clampNum(t?.fontSize, 10, 160, 24),
       color: sanitizeColor(t?.color, '#17122b'),
       bgColor: sanitizeColor(t?.bgColor, 'transparent'),
+      ...(t?.savedBgColor ? { savedBgColor: sanitizeColor(t.savedBgColor, DEFAULT_VISIBLE_TEXT_BG) } : {}),
       padding: clampNum(t?.padding, 0, 60, 8),
       fontWeight: t?.fontWeight === 'normal' ? 'normal' : 'bold',
       align: ['left', 'center', 'right'].includes(t?.align) ? t.align : 'right',

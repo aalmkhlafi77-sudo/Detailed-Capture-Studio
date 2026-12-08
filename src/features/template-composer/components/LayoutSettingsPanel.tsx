@@ -76,7 +76,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
                 <select
                   value={activeFloating.slotId}
                   onChange={(e) => onSelectSlot(e.target.value)}
-                  className="flex-1 rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] px-2.5 py-1.5 text-xs"
+                  className="flex-1 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
                 >
                   {floatingSlots.map((fs, i) => (
                     <option key={fs.slotId} value={fs.slotId}>
@@ -298,7 +298,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
         <select
           value={settings.bgType}
           onChange={(e) => onUpdate({ bgType: e.target.value as any })}
-          className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3.5 py-2 text-xs text-[hsl(var(--foreground))]"
+          className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3.5 py-2 text-xs text-[hsl(var(--foreground))] focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
         >
           <option value="solid">{isAr ? 'لون موحد' : 'Solid Color'}</option>
           <option value="gradient">{isAr ? 'تدرج لوني' : 'Gradient'}</option>
@@ -340,7 +340,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
         <select
           value={settings.emptySlotMode}
           onChange={(e) => onUpdate({ emptySlotMode: e.target.value as any })}
-          className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3.5 py-2 text-xs text-[hsl(var(--foreground))]"
+          className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3.5 py-2 text-xs text-[hsl(var(--foreground))] focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
         >
           <option value="transparent">{isAr ? 'تجاهل الخانات الفارغة' : 'Ignore Empty Slots'}</option>
           <option value="framed">{isAr ? 'إبقاء إطار فارغ مصمم' : 'Keep Styled Empty Frame'}</option>

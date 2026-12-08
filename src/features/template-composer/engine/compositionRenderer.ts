@@ -264,7 +264,8 @@ export function renderComposition(
     const th = Math.max(10, txt.rect.h * innerH - gapPx);
     const pad = (txt.padding || 8) * scaleFactor;
 
-    if (txt.bgColor && txt.bgColor !== 'transparent') {
+    const hasTextBg = Boolean(txt.bgColor && txt.bgColor.trim().toLowerCase() !== 'transparent');
+    if (hasTextBg) {
       ctx.save();
       drawRoundedRectPath(ctx, tx, ty, tw, th, Math.min(Math.max(radiusPx, 10 * scaleFactor), 16 * scaleFactor));
       ctx.fillStyle = txt.bgColor;

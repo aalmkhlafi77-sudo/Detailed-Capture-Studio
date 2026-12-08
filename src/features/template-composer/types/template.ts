@@ -49,6 +49,7 @@ export interface TextElementRecord {
   fontSize: number;
   color: string;
   bgColor: string;
+  savedBgColor?: string;
   padding: number;
   fontWeight: 'normal' | 'bold';
   align: 'left' | 'center' | 'right';

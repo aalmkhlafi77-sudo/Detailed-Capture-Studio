@@ -269,7 +269,7 @@ export const NewProjectDialog: React.FC<Props> = ({
                   id="np-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ProjectCategory)}
-                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3.5 py-2 text-sm focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)] transition-colors"
+                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3.5 py-2 text-sm focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)] transition-colors"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -384,7 +384,7 @@ export const NewProjectDialog: React.FC<Props> = ({
                   id="np-unit"
                   value={refUnit}
                   onChange={(e) => setRefUnit(e.target.value as 'mm' | 'cm' | 'm')}
-                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3.5 py-2 text-sm focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)] transition-colors"
+                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3.5 py-2 text-sm focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)] transition-colors"
                 >
                   <option value="mm">mm</option>
                   <option value="cm">cm</option>

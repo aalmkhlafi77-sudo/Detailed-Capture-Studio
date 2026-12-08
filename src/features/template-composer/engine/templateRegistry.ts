@@ -552,7 +552,7 @@ export function getTemplateById(id: string) {
 
 export function renderThumbnailSVGFromLayout(
   slots: Array<{ rect: RelativeRect; role?: string; shape?: SlotShape; points?: Array<[number, number]> | null }>,
-  texts: Array<{ rect: RelativeRect }>,
+  texts: Array<{ rect: RelativeRect; bgColor?: string }>,
   swatchBar?: SwatchBarConfig | null
 ): string {
   const shapes = slots
@@ -578,10 +578,12 @@ export function renderThumbnailSVGFromLayout(
     .join('');
 
   const tRects = (texts || [])
-    .map(
-      (t) =>
-        `<rect x="${(t.rect.x * 92 + 4).toFixed(1)}" y="${(t.rect.y * 92 + 4).toFixed(1)}" width="${Math.max(2, t.rect.w * 92 - 1.5).toFixed(1)}" height="${Math.max(2, t.rect.h * 92 - 1.5).toFixed(1)}" rx="1.5" fill="rgba(255,255,255,0.55)"/>`
-    )
+    .map((t) => {
+      const isTrans = String(t.bgColor ?? '').trim().toLowerCase() === 'transparent';
+      return `<rect x="${(t.rect.x * 92 + 4).toFixed(1)}" y="${(t.rect.y * 92 + 4).toFixed(1)}" width="${Math.max(2, t.rect.w * 92 - 1.5).toFixed(1)}" height="${Math.max(2, t.rect.h * 92 - 1.5).toFixed(1)}" rx="1.5" fill="${
+        isTrans ? 'none' : 'rgba(255,255,255,0.55)'
+      }" ${isTrans ? 'stroke="rgba(255,255,255,0.5)" stroke-dasharray="2 1.5" stroke-width="0.8"' : ''}/>`;
+    })
     .join('');
 
   let swSvg = '';

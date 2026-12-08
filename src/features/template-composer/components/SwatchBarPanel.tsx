@@ -59,7 +59,7 @@ export const SwatchBarPanel: React.FC<SwatchBarPanelProps> = ({
           <select
             value={swatchBar.shape}
             onChange={(e) => onUpdateBar({ shape: e.target.value as SwatchShape })}
-            className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3 py-2 text-xs text-[hsl(var(--foreground))]"
+            className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2 text-xs text-[hsl(var(--foreground))] focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
           >
             <option value="rounded">{isAr ? 'مربع ناعم' : 'Rounded Square'}</option>
             <option value="circle">{isAr ? 'دائري' : 'Circle'}</option>

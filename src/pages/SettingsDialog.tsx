@@ -35,7 +35,7 @@ export const SettingsDialog: React.FC<Props> = ({
   };
 
   const selectCls =
-    'w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-3.5 py-2.5 text-sm focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsla(var(--primary),0.2)] transition-all';
+    'w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3.5 py-2.5 text-sm focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsla(var(--primary),0.25)] transition-all';
 
   return (
     <main className="flex-1 overflow-y-auto px-4 lg:px-8 py-7 max-w-4xl w-full mx-auto space-y-6">

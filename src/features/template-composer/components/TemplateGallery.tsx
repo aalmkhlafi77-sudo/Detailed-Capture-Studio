@@ -197,7 +197,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
               <select
                 value={dynThumbPos}
                 onChange={(e) => setDynThumbPos(e.target.value as any)}
-                className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-3 py-2 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
               >
                 <option value="bottom">{isAr ? 'شريط سفلي' : 'Bottom Strip'}</option>
                 <option value="side">{isAr ? 'شريط جانبي' : 'Side Column'}</option>

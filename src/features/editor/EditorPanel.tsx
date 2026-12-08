@@ -815,7 +815,7 @@ export const EditorPanel: React.FC<Props> = ({
                 aria-label={dict.unitLabel}
                 value={calUnit}
                 onChange={(e) => setCalUnit(e.target.value as 'mm' | 'cm' | 'm')}
-                className="rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.55)] text-[hsl(var(--foreground))] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))]"
+                className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
               >
                 <option value="mm">mm</option>
                 <option value="cm">cm</option>

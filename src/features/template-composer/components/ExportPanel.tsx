@@ -212,7 +212,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             <select
               value={exportSettings.mimeType}
               onChange={(e) => onUpdateSettings({ mimeType: e.target.value as any })}
-              className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3 py-2 text-xs text-[hsl(var(--foreground))]"
+              className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2 text-xs text-[hsl(var(--foreground))] focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
             >
               <option value="image/png">PNG (Lossless / Transparent)</option>
               <option value="image/jpeg">JPEG (Compact)</option>
@@ -227,7 +227,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             <select
               value={exportSettings.scale}
               onChange={(e) => onUpdateSettings({ scale: parseFloat(e.target.value) })}
-              className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--muted),0.6)] px-3 py-2 text-xs text-[hsl(var(--foreground))]"
+              className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2 text-xs text-[hsl(var(--foreground))] focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
             >
               <option value={1}>1×</option>
               <option value={1.5}>1.5×</option>
@@ -352,7 +352,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                   <select
                     value={videoDurationSec}
                     onChange={(e) => onUpdateSettings({ videoDurationSec: parseInt(e.target.value, 10) })}
-                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] px-2 py-1.5 text-xs"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
                   >
                     {[3, 5, 8, 10, 15].map((sec) => (
                       <option key={sec} value={sec}>
@@ -369,7 +369,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                   <select
                     value={videoSpeed}
                     onChange={(e) => onUpdateSettings({ videoSpeed: parseFloat(e.target.value) })}
-                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] px-2 py-1.5 text-xs"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
                   >
                     {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((spd) => (
                       <option key={spd} value={spd}>
@@ -386,7 +386,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                   <select
                     value={videoEntrance}
                     onChange={(e) => onUpdateSettings({ videoEntrance: e.target.value as EntranceAnimationType })}
-                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] px-2 py-1.5 text-xs"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
                   >
                     <option value="slideUp">{isAr ? 'انزلاق لأعلى' : 'Slide Up'}</option>
                     <option value="zoomIn">{isAr ? 'تكبير ناعم' : 'Zoom In'}</option>
@@ -402,7 +402,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                   <select
                     value={videoContainer}
                     onChange={(e) => onUpdateSettings({ videoContainer: e.target.value as VideoContainerPreference })}
-                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] px-2 py-1.5 text-xs"
+                    className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-2 py-1.5 text-xs focus:outline-none focus:border-[hsl(var(--primary))] focus:ring-2 focus:ring-[hsla(var(--primary),0.25)]"
                   >
                     <option value="auto">{isAr ? 'تلقائي' : 'Auto'}</option>
                     <option value="mp4">MP4 (if supported)</option>

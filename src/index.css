@@ -26,6 +26,7 @@
     --mint-light: 160 45% 85%;
     --peach: 20 80% 80%;
     --peach-light: 20 70% 90%;
+    color-scheme: light;
   }
 
   .dark {
@@ -48,6 +49,7 @@
     --mint-light: 160 40% 35%;
     --peach: 20 70% 65%;
     --peach-light: 20 60% 45%;
+    color-scheme: dark;
   }
 
   html {
@@ -60,6 +62,60 @@
     color: hsl(var(--foreground));
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.3s, color 0.3s;
+  }
+
+  select {
+    background-color: hsl(var(--card));
+    color: hsl(var(--foreground));
+    border-color: hsl(var(--border));
+    color-scheme: light;
+    cursor: pointer;
+  }
+
+  .dark select {
+    background-color: hsl(var(--card));
+    color: hsl(var(--foreground));
+    border-color: hsl(var(--border));
+    color-scheme: dark;
+  }
+
+  select:hover:not(:disabled) {
+    border-color: hsla(var(--primary), 0.65);
+  }
+
+  select:focus,
+  select:focus-visible {
+    outline: none;
+    border-color: hsl(var(--primary));
+    box-shadow: 0 0 0 2px hsla(var(--primary), 0.25);
+  }
+
+  select:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  select option,
+  select optgroup {
+    background-color: #ffffff;
+    color: #211e2e;
+  }
+
+  .dark select option,
+  .dark select optgroup {
+    background-color: #1a1528;
+    color: #f3effa;
+  }
+
+  select option:checked {
+    background-color: #8b5cf6;
+    color: #ffffff;
+  }
+
+  select option:hover,
+  select option:focus {
+    background-color: #a855f7;
+    color: #ffffff;
   }
 
   h1, h2, h3, h4, h5, h6, .font-display {
