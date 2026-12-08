@@ -35,7 +35,7 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
   return (
     <div className="glass border-b border-[hsla(var(--border),0.65)] text-[hsl(var(--foreground))] px-3 sm:px-5 py-2.5 shrink-0 flex flex-col gap-2">
       {/* Row 1: Mode Switcher + Desktop XL Full Stepper */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1 bg-[hsla(var(--muted),0.65)] p-1 rounded-full border border-[hsl(var(--border))] shrink-0">
           <button
             type="button"
@@ -63,9 +63,9 @@ export const GuidedWorkflowBar: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Full labeled stepper on >= 1280px (xl) where all 7 labels fit without clipping */}
+        {/* Full labeled stepper on >= 1280px (xl) wrapping cleanly when needed so it never overlaps the mode toggle */}
         {workflowMode === 'guided' && (
-          <div className="hidden xl:flex flex-1 min-w-0 items-center justify-end gap-1">
+          <div className="hidden xl:flex flex-wrap items-center justify-end gap-1 min-w-0">
             {evaluation.stages.map((st, idx) => {
               const current = st.id === activeStage;
               const locked = !st.canEnter;

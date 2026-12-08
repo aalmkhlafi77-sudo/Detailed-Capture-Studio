@@ -17,7 +17,7 @@ export const ToastHub: React.FC<Props> = ({ toasts, onDismiss }) => {
   return (
     <div
       aria-live="polite"
-      className="fixed top-16 sm:top-auto sm:bottom-12 end-3 sm:end-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] pointer-events-none"
+      className="fixed bottom-24 sm:bottom-12 end-3 sm:end-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] pointer-events-none"
     >
       {toasts.map((t) => {
         const Icon = t.kind === 'error' || t.kind === 'warning' ? AlertCircle : t.kind === 'success' ? CheckCircle2 : Info;

@@ -87,6 +87,9 @@ async function createProjectWithFrames(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'New Project', exact: true }).click();
+  const chooserDialog = page.getByRole('dialog');
+  await expect(chooserDialog).toBeVisible({ timeout: 15_000 });
+  await chooserDialog.getByRole('button', { name: /Detailed Capture Studio/i }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await page.locator('#np-name').fill('E2E Textured Rug');
@@ -94,14 +97,18 @@ async function createProjectWithFrames(page: Page): Promise<void> {
   await dialog.locator('input[type=file]').setInputFiles(path.join(tmpDir, 'overview.png'));
   await expect(page.getByText(/480 × 315/i).first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create Project', exact: true }).click();
+  // New projects launch in Guided Workflow; switch to Advanced Studio for coverage/fusion tools.
+  const advBtn = page.getByRole('button', { name: 'Advanced Studio', exact: true });
+  await expect(advBtn).toBeVisible({ timeout: 30_000 });
+  await advBtn.click();
   // Workspace opens in coverage mode. Poll (instead of a single long expect) so a
   // transient renderer crash surfaces as a short, debuggable failure and so we can
   // log page errors instead of only the generic "Target crashed".
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 200)));
   let canvasSeen = false;
-  for (let i = 0; i < 48 && !canvasSeen; i++) {
-    await page.waitForTimeout(5_000);
+  for (let i = 0; i < 12 && !canvasSeen; i++) {
+    await page.waitForTimeout(1_000);
     if (page.isClosed()) break;
     canvasSeen = (await page.getByTestId('coverage-canvas').count().catch(() => 0)) > 0;
   }
@@ -153,8 +160,9 @@ test('full pipeline: create project, add close-ups, register, fuse, view, persis
   // Registration completes when the footer coverage summary appears
   // ("N/M Verified · x% covered") — the footer always contains a %, so wait
   // for the summary text instead of a progress percent disappearing.
-  await expect(page.locator('footer')).toContainText(/covered/i, { timeout: 300_000 });
-  await expect(page.locator('footer')).toContainText(/2\/2 Verified/i);
+  const statusFooter = page.locator('footer:not([data-testid="designer-signature"])');
+  await expect(statusFooter).toContainText(/covered/i, { timeout: 300_000 });
+  await expect(statusFooter).toContainText(/2\/2 Verified/i);
 
   // Fuse (real tiled fusion + pyramid build).
   const fuseBtn = page.getByRole('button', { name: 'Fuse Final Image', exact: true });
@@ -168,9 +176,11 @@ test('full pipeline: create project, add close-ups, register, fuse, view, persis
   await expect(page.getByTestId('compare-stage')).toBeVisible();
   await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
 
-  // Reload: project must persist (local-first storage).
+  // Reload: project must persist (local-first storage) & reopen via ?project=... query.
   await page.reload();
   await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('osd-viewer')).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
   const saved = page.locator('article').filter({ hasText: 'E2E Textured Rug' });
   await expect(saved).toBeVisible({ timeout: 60_000 });
   await saved.getByRole('button', { name: 'Open Studio', exact: true }).click();
@@ -184,7 +194,7 @@ test('export dialog opens from the workspace and lists all export kinds honestly
   const registerBtn = page.getByRole('button', { name: 'Analyze & Register', exact: true });
   await expect(registerBtn).toBeEnabled({ timeout: 120_000 });
   await registerBtn.click();
-  await expect(page.locator('footer')).toContainText(/covered/i, { timeout: 300_000 });
+  await expect(page.locator('footer:not([data-testid="designer-signature"])')).toContainText(/covered/i, { timeout: 300_000 });
   const fuseBtn = page.getByRole('button', { name: 'Fuse Final Image', exact: true });
   await expect(fuseBtn).toBeEnabled({ timeout: 120_000 });
   await fuseBtn.click();
@@ -218,6 +228,7 @@ test('export dialog opens from the workspace and lists all export kinds honestly
   await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
   await page.locator('input[accept*="dcap.zip"]').setInputFiles(archivePath);
   await expect(page.getByText(/E2E Textured Rug imported/i)).toBeVisible();
+  await page.getByRole('button', { name: 'Advanced Studio', exact: true }).click();
   await expect(page.getByText('closeup1.png').first()).toBeAttached();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Deep Zoom', exact: true }).click();
@@ -239,9 +250,9 @@ test('mobile viewport (390x844) renders workspace and canvas follows resizes', a
   await page.setViewportSize({ width: 390, height: 844 });
   await createProjectWithFrames(page);
   await expect(page.getByTestId('coverage-canvas')).toBeVisible({ timeout: 30_000 });
-  const w1 = await page.getByTestId('coverage-canvas').evaluate((c) => (c as HTMLCanvasElement).width);
+  const w1 = await page.getByTestId('coverage-canvas').evaluate((el) => Math.round(el.getBoundingClientRect().width));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.waitForTimeout(800);
-  const w2 = await page.getByTestId('coverage-canvas').evaluate((c) => (c as HTMLCanvasElement).width);
-  expect(w2).not.toBe(w1); // ResizeObserver redraw must update canvas pixels
+  const w2 = await page.getByTestId('coverage-canvas').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  expect(w2).not.toBe(w1); // Responsive stage container must follow viewport width
 });

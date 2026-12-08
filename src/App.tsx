@@ -11,8 +11,6 @@ import { TemplateComposerWorkspace } from './features/template-composer/Template
 import {
   listTemplateProjects,
   getTemplateProject,
-  importProjectJSON,
-  saveTemplateProject,
 } from './features/template-composer/storage/templateProjectStorage';
 import { getDict } from './i18n/translations';
 import { HomePage } from './pages/HomePage';
@@ -295,6 +293,7 @@ export default function App() {
             <TemplateComposerWorkspace
               lang={settings.language}
               initialProjectId={activeTemplateProject?.projectId}
+              exportSignal={exportSignal}
               onGoHome={() => {
                 setRoute('home');
                 syncUrlProject(null);

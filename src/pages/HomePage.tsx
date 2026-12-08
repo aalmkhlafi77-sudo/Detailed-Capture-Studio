@@ -5,7 +5,17 @@ import { exportProjectArchiveZip, importProjectArchiveZip } from '../engine/arch
 import { useBlobUrl } from '../hooks/useBlobUrl';
 import { fmtBytes, fmtNum, fmtPct, getDict, translateCategory } from '../i18n/translations';
 import { deleteProjectCascade, duplicateProject, saveProject, type StorageSummary } from '../storage/projectDb';
-import { deleteTemplateProject, exportProjectJSON, importProjectJSON, saveTemplateProject, getTemplateAsset } from '../features/template-composer/storage/templateProjectStorage';
+import {
+  deleteTemplateProject,
+  duplicateTemplateProject,
+  exportTemplateArchiveZip,
+  getTemplateAsset,
+  importProjectJSON,
+  importProjectZipBackup,
+  isTemplateZipArchive,
+  saveTemplateProject,
+} from '../features/template-composer/storage/templateProjectStorage';
+import { renderThumbnailSVGFromLayout } from '../features/template-composer/engine/templateRegistry';
 import type { Language, ProjectRecord, ThemeMode } from '../types/project';
 import type { TemplateProjectRecord } from '../features/template-composer/types/template';
 
@@ -198,12 +208,22 @@ const TemplateProjectCard: React.FC<{
       <button
         type="button"
         onClick={onOpen}
-        className="relative aspect-[16/10] w-full bg-[hsl(var(--muted))] overflow-hidden text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] cursor-pointer flex items-center justify-center"
+        className="relative aspect-[16/10] w-full bg-[#120d22] overflow-hidden text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] cursor-pointer flex items-center justify-center p-3"
       >
-        <Sparkles className="w-10 h-10 text-[hsl(var(--accent))] opacity-60 group-hover:scale-110 transition-transform" />
+        <div
+          className="h-full aspect-square max-w-full rounded-lg overflow-hidden bg-black/40 p-1.5 group-hover:scale-105 transition-transform"
+          dangerouslySetInnerHTML={{
+            __html: renderThumbnailSVGFromLayout(project.slots, project.textElements, project.swatchBar),
+          }}
+        />
         <span className="absolute top-2.5 start-2.5 px-2.5 py-1 rounded-full bg-[hsl(var(--accent))] text-white text-[10px] font-semibold shadow">
           {lang === 'ar' ? 'مصمم القوالب' : 'Template Composer'}
         </span>
+        {project.bgVideoAssetId && (
+          <span className="absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-mono shadow">
+            🎬 Video
+          </span>
+        )}
       </button>
 
       <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
@@ -331,6 +351,12 @@ export const HomePage: React.FC<HomePageProps> = ({
         await onProjectsChanged();
         onToast('success', lang === 'ar' ? `تم استيراد قالب ${imported.project.name}.` : `Template ${imported.project.name} imported.`);
         onOpenTemplateProject(imported.project.projectId);
+      } else if (await isTemplateZipArchive(file)) {
+        const imported = await importProjectZipBackup(file);
+        await saveTemplateProject(imported.project, imported.assets);
+        await onProjectsChanged();
+        onToast('success', lang === 'ar' ? `تم استيراد أرشيف القالب ${imported.project.name}.` : `Template archive ${imported.project.name} imported.`);
+        onOpenTemplateProject(imported.project.projectId);
       } else {
         const imported = await importProjectArchiveZip(file);
         await onProjectsChanged();
@@ -361,11 +387,11 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const handleBackupTemplate = async (proj: TemplateProjectRecord) => {
     try {
-      await exportProjectJSON(proj, async (assetId) => {
+      const res = await exportTemplateArchiveZip(proj, async (assetId) => {
         const rec = await getTemplateAsset(assetId);
         return rec ? { blob: rec.blob, fileName: rec.fileName, mimeType: rec.mimeType } : null;
       });
-      onToast('success', lang === 'ar' ? `تم تنزيل قالب ${proj.name}.json` : `${proj.name}.json downloaded.`);
+      onToast('success', lang === 'ar' ? `تم تنزيل الأرشيف ${res.filename}` : `${res.filename} downloaded.`);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Template backup export failed.');
     }
@@ -510,11 +536,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 }}
                 onDuplicate={async () => {
                   const tproj = proj as TemplateProjectRecord;
-                  const newId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-                  const copy = JSON.parse(JSON.stringify(tproj));
-                  copy.projectId = newId;
-                  copy.name = `${copy.name} (Copy)`;
-                  await saveTemplateProject(copy, []);
+                  await duplicateTemplateProject(tproj.projectId);
                   await onProjectsChanged();
                   onToast('success', lang === 'ar' ? `تم نسخ قالب "${proj.name}".` : `${proj.name} duplicated.`);
                 }}

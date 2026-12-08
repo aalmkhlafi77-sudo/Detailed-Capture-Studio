@@ -4,7 +4,7 @@ test('Magic Studio identity and clickable designer credit remain usable across r
   await page.goto('/');
   await expect(page.getByTestId('brand-logo')).toBeVisible();
   await expect(page.getByTestId('brand-logo')).toContainText('ماجيك ستوديو');
-  await expect(page.locator('title')).toHaveText('Magic Studio — ماجيك ستوديو');
+  await expect(page).toHaveTitle('Magic Studio — ماجيك ستوديو');
 
   const logoAsset = page.getByTestId('brand-logo').locator('img');
   await expect(logoAsset).toHaveJSProperty('complete', true);

@@ -1,4 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import fs from 'node:fs';
+
+const containerChromium = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
+const resolvedExecutablePath =
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+  (fs.existsSync(containerChromium) ? containerChromium : undefined);
 
 // E2E runs against the real Vite dev server (no engine mocking): the OpenCV.js
 // WASM pipeline executes exactly as in production.
@@ -21,10 +27,12 @@ export default defineConfig({
     video: process.env.PW_RECORD === '1' ? 'retain-on-failure' : 'off',
     trace: process.env.PW_RECORD === '1' ? 'retain-on-failure' : 'off',
     launchOptions: {
+      ...(resolvedExecutablePath ? { executablePath: resolvedExecutablePath } : {}),
       // Containers often have a tiny /dev/shm; without this flag Chromium
       // crashes mid-run while the OpenCV WASM heap grows.
       args: [
         '--disable-dev-shm-usage',
+        '--no-sandbox',
         // Keep the renderer lean: this suite must also run in small CI containers.
         '--js-flags=--max-old-space-size=768',
         '--disable-features=Translate,BackForwardCache,Prerender2',

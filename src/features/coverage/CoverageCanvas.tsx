@@ -160,6 +160,7 @@ export const CoverageCanvas: React.FC<CoverageCanvasProps> = ({
       >
         {overviewFrame && ovUrl ? (
           <div
+            data-testid="coverage-canvas"
             className="relative shadow-elevated rounded-2xl overflow-hidden border border-[hsl(var(--border))] bg-[#0a0710] shrink-0"
             style={{
               width: `min(92%, ${Math.round(920 * zoom)}px)`,

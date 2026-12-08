@@ -1,16 +1,29 @@
 import { DEFAULT_TRANSFORM } from './templateSchema';
 import type { ImageTransformState } from '../types/template';
 
-export function drawTransformedImage(
+export type RenderableMedia = HTMLImageElement | HTMLVideoElement;
+
+function getMediaSize(media: RenderableMedia | null | undefined): { w: number; h: number } {
+  if (!media) return { w: 0, h: 0 };
+  if (typeof HTMLVideoElement !== 'undefined' && media instanceof HTMLVideoElement) {
+    return { w: media.videoWidth || 0, h: media.videoHeight || 0 };
+  }
+  const img = media as HTMLImageElement;
+  if (img.complete === false) return { w: 0, h: 0 };
+  return { w: img.naturalWidth || 0, h: img.naturalHeight || 0 };
+}
+
+export function drawTransformedMedia(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
+  media: RenderableMedia,
   destX: number,
   destY: number,
   destW: number,
   destH: number,
   transform?: Partial<ImageTransformState>
 ) {
-  if (!img || !img.complete || img.naturalWidth === 0) return;
+  const { w: mediaW, h: mediaH } = getMediaSize(media);
+  if (!mediaW || !mediaH || destW <= 0 || destH <= 0) return;
   const t = { ...DEFAULT_TRANSFORM(), ...(transform || {}) };
 
   ctx.save();
@@ -30,25 +43,26 @@ export function drawTransformedImage(
   const targetW = isSwapped ? destH : destW;
   const targetH = isSwapped ? destW : destH;
 
-  const imgAspect = img.naturalWidth / img.naturalHeight;
+  const mediaAspect = mediaW / mediaH;
   const boxAspect = targetW / targetH;
 
-  let drawW: number, drawH: number;
+  let drawW: number;
+  let drawH: number;
   if (t.fitMode === 'contain') {
-    if (imgAspect > boxAspect) {
+    if (mediaAspect > boxAspect) {
       drawW = targetW;
-      drawH = targetW / imgAspect;
+      drawH = targetW / mediaAspect;
     } else {
       drawH = targetH;
-      drawW = targetH * imgAspect;
+      drawW = targetH * mediaAspect;
     }
   } else {
-    if (imgAspect > boxAspect) {
+    if (mediaAspect > boxAspect) {
       drawH = targetH;
-      drawW = targetH * imgAspect;
+      drawW = targetH * mediaAspect;
     } else {
       drawW = targetW;
-      drawH = targetW / imgAspect;
+      drawH = targetW / mediaAspect;
     }
   }
 
@@ -58,6 +72,18 @@ export function drawTransformedImage(
   const offsetX = (t.panX / 100) * targetW;
   const offsetY = (t.panY / 100) * targetH;
 
-  ctx.drawImage(img, -drawW / 2 + offsetX, -drawH / 2 + offsetY, drawW, drawH);
+  ctx.drawImage(media, -drawW / 2 + offsetX, -drawH / 2 + offsetY, drawW, drawH);
   ctx.restore();
+}
+
+export function drawTransformedImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  destX: number,
+  destY: number,
+  destW: number,
+  destH: number,
+  transform?: Partial<ImageTransformState>
+) {
+  drawTransformedMedia(ctx, img, destX, destY, destW, destH, transform);
 }
