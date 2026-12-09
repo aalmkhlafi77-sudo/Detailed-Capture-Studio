@@ -567,8 +567,32 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 max-w-7xl w-full mx-auto flex flex-col gap-5">
-      {/* Functional Page Header */}
-      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      {/* Functional Page Header — decorative approved logo uses available center space on desktop. */}
+      <section className="relative flex flex-col sm:flex-row sm:items-end justify-between gap-2 xl:min-h-[118px]">
+        <div
+          data-testid="home-brand-center"
+          dir="rtl"
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 hidden w-[410px] max-w-[35%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2.5 xl:flex"
+        >
+          <img
+            src="/brand/magic-studio-icon.webp"
+            alt=""
+            width={339}
+            height={360}
+            loading="lazy"
+            decoding="async"
+            className="h-[108px] w-[108px] shrink-0 object-contain"
+          />
+          <div className="min-w-0 text-center">
+            <span lang="ar" className="block whitespace-nowrap bg-gradient-to-l from-[#FF9470] via-[#F349A8] to-[#923BFF] bg-clip-text font-display text-[25px] font-extrabold leading-tight tracking-tight text-transparent">
+              ماجيك ستوديو
+            </span>
+            <span lang="en" dir="ltr" className="mt-1 block whitespace-nowrap text-[11px] font-semibold tracking-[0.22em] text-[hsl(var(--foreground))]">
+              MAGIC STUDIO
+            </span>
+          </div>
+        </div>
         <div className="space-y-1">
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[hsl(var(--foreground))]">
             {lang === 'ar' ? 'مشاريعي' : 'My Projects'}

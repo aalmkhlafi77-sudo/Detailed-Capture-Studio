@@ -11,7 +11,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'brand/magic-studio-mark.webp'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'brand/magic-studio-icon.webp', 'brand/magic-studio-wordmark.webp', 'brand/magic-studio-lockup-wide.webp', 'favicon-32.png'],
         manifest: {
           id: '/',
           name: 'Magic Studio — ماجيك ستوديو',
