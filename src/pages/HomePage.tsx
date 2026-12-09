@@ -578,7 +578,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           height={260}
           loading="lazy"
           decoding="async"
-          className="pointer-events-none absolute left-1/2 top-1/2 hidden h-[112px] w-[390px] max-w-[34%] -translate-x-1/2 -translate-y-1/2 object-contain xl:block"
+          className="pointer-events-none absolute left-1/2 top-1/2 hidden h-[112px] w-[390px] max-w-[34%] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)] dark:drop-shadow-none xl:block"
         />
         <div className="space-y-1">
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[hsl(var(--foreground))]">

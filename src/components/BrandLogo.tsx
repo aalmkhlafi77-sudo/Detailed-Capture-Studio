@@ -7,7 +7,7 @@ export const BrandLogo: React.FC = () => (
       src="/brand/magic-studio-icon.webp"
       alt=""
       aria-hidden="true"
-      width={351}
+      width={339}
       height={360}
       decoding="async"
       className="h-8 w-8 shrink-0 object-contain sm:h-10 sm:w-10"
@@ -18,7 +18,7 @@ export const BrandLogo: React.FC = () => (
       width={560}
       height={166}
       decoding="async"
-      className="h-[30px] w-[97px] min-w-0 object-contain sm:h-[39px] sm:w-[150px]"
+      className="h-[30px] w-[97px] min-w-0 object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.7)] dark:drop-shadow-none sm:h-[39px] sm:w-[150px]"
     />
     <span className="sr-only">ماجيك ستوديو</span>
   </span>
