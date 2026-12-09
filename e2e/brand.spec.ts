@@ -6,9 +6,16 @@ test('Magic Studio identity and clickable designer credit remain usable across r
   await expect(page.getByTestId('brand-logo')).toContainText('ماجيك ستوديو');
   await expect(page).toHaveTitle('Magic Studio — ماجيك ستوديو');
 
-  const logoAsset = page.getByTestId('brand-logo').locator('img');
-  await expect(logoAsset).toHaveJSProperty('complete', true);
-  await expect(logoAsset).toHaveJSProperty('naturalWidth', 64);
+  const logoMark = page.getByTestId('brand-logo').locator('img').first();
+  const logoWordmark = page.getByTestId('brand-logo').locator('img').nth(1);
+  await expect(logoMark).toHaveJSProperty('complete', true);
+  await expect(logoWordmark).toHaveJSProperty('complete', true);
+  expect(await logoMark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+  expect(await logoWordmark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+
+  const centerLockup = page.getByTestId('home-brand-center');
+  await expect(centerLockup).toBeVisible();
+  await expect(centerLockup).toHaveAttribute('src', '/brand/magic-studio-lockup-wide.webp');
 
   const credit = page.getByRole('link', { name: 'تصميم عبدالله المخلافي — فتح الصفحة الشخصية' });
   await expect(credit).toBeVisible();
@@ -21,6 +28,7 @@ test('Magic Studio identity and clickable designer credit remain usable across r
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('brand-logo')).toBeVisible();
+  await expect(centerLockup).toBeHidden();
   await expect(credit).toBeVisible();
   const docOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(docOverflow).toBe(false);
