@@ -19,7 +19,7 @@ export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
       <button
         type="button"
         onClick={() => void install()}
-        className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap shrink-0"
+        className="btn-secondary h-10 px-3.5 text-xs whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
         <span>{dict.installApp}</span>
@@ -33,7 +33,7 @@ export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
         <button
           type="button"
           onClick={() => setShowIosGuide(true)}
-          className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap shrink-0"
+          className="btn-secondary h-10 px-3.5 text-xs whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
           <span>{dict.installApp}</span>
@@ -80,7 +80,7 @@ export const OfflineIndicator: React.FC<{ lang: Language }> = ({ lang }) => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-4 start-4 z-40 flex items-center gap-2 rounded-full border border-amber-400/50 bg-[hsl(var(--card))] px-3.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 shadow-card">
+    <div className="fixed bottom-12 start-4 z-40 flex items-center gap-2 rounded-full border border-amber-400/50 bg-[hsl(var(--card))] px-3.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 shadow-card">
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>{dict.offlineBadge}</span>
     </div>
@@ -109,7 +109,7 @@ export const UpdatePromptBanner: React.FC<{ lang: Language }> = ({ lang }) => {
   if (!needRefresh || engineBridge.isBusy()) return null;
 
   return (
-    <div className="fixed bottom-4 end-4 z-50 flex items-center gap-3 rounded-2xl border border-[hsla(var(--primary),0.4)] glass px-4 py-2.5 text-xs shadow-elevated">
+    <div className="fixed bottom-12 end-4 z-50 flex items-center gap-3 rounded-2xl border border-[hsla(var(--primary),0.4)] glass px-4 py-2.5 text-xs shadow-elevated">
       <span className="text-[hsl(var(--foreground))]">{dict.updateAvailable}</span>
       <button
         type="button"

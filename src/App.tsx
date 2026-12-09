@@ -196,9 +196,9 @@ export default function App() {
     <ErrorBoundary>
       <div className="min-h-screen h-screen flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))] overflow-hidden relative">
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-          <div className="absolute inset-0 bg-gradient-to-br from-[hsla(var(--lavender-light),0.16)] via-transparent to-[hsla(var(--peach-light),0.14)] dark:from-[hsla(var(--lavender-light),0.12)] dark:to-[hsla(var(--peach-light),0.08)]" />
-          <div className="absolute -top-24 -end-24 w-96 h-96 rounded-full bg-gradient-to-r from-[hsla(var(--primary),0.16)] to-[hsla(var(--accent),0.16)] blur-3xl animate-float" />
-          <div className="absolute -bottom-24 -start-24 w-80 h-80 rounded-full bg-gradient-to-r from-[hsla(var(--secondary),0.14)] to-[hsla(var(--mint),0.14)] blur-3xl animate-float-delayed" />
+          <div className="absolute inset-0 bg-gradient-to-br from-[hsla(var(--lavender-light),0.09)] via-transparent to-[hsla(var(--peach-light),0.07)] dark:from-[hsla(var(--lavender-light),0.08)] dark:to-[hsla(var(--peach-light),0.05)]" />
+          <div className="absolute -top-28 -end-28 w-96 h-96 rounded-full bg-gradient-to-r from-[hsla(var(--primary),0.1)] to-[hsla(var(--accent),0.1)] blur-3xl animate-float" />
+          <div className="absolute -bottom-28 -start-28 w-80 h-80 rounded-full bg-gradient-to-r from-[hsla(var(--secondary),0.08)] to-[hsla(var(--mint),0.08)] blur-3xl animate-float-delayed" />
         </div>
 
         <div className="relative z-10 flex-1 flex flex-col min-h-0">

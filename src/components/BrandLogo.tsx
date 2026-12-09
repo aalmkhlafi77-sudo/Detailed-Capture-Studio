@@ -14,10 +14,10 @@ export const BrandLogo: React.FC = () => (
       className="h-7 w-7 shrink-0 object-contain sm:h-9 sm:w-9"
     />
     <span className="flex min-w-0 flex-col items-start leading-tight">
-      <span className="gradient-text block max-w-full truncate whitespace-nowrap font-display text-[12px] font-bold sm:text-base lg:text-lg">
+      <span className="gradient-text block max-w-full whitespace-nowrap font-display text-[12px] font-bold sm:text-base">
         ماجيك ستوديو
       </span>
-      <span dir="ltr" className="hidden text-[10px] font-medium tracking-widest text-[hsl(var(--muted-foreground))] md:block">
+      <span dir="ltr" className="block whitespace-nowrap text-[7.5px] font-semibold tracking-[0.12em] text-[hsl(var(--muted-foreground))] sm:text-[9.5px]">
         MAGIC STUDIO
       </span>
     </span>
