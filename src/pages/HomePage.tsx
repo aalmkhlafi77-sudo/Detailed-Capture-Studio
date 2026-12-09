@@ -64,7 +64,7 @@ const CaptureProjectCard: React.FC<{
   };
 
   return (
-    <article className="product-card card-glow border border-[hsl(var(--border))] flex flex-col group">
+    <article className="card-surface card-glow rounded-2xl overflow-hidden flex flex-col group border border-[hsl(var(--border))]">
       <button
         type="button"
         onClick={onOpen}
@@ -81,12 +81,13 @@ const CaptureProjectCard: React.FC<{
             <Layers className="w-8 h-8" />
           </div>
         )}
-        <span className="absolute top-2.5 start-2.5 px-2.5 py-1 rounded-full bg-[hsl(var(--primary))] text-white text-[10px] font-semibold shadow">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60 pointer-events-none" />
+        <span className="absolute top-3 start-3 px-3 py-1 rounded-full bg-[hsl(var(--primary))] text-white text-[10px] font-bold shadow-md tracking-wide">
           {lang === 'ar' ? 'تصوير فائق التفاصيل' : 'Detailed Capture'}
         </span>
       </button>
 
-      <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
         <div className="space-y-1.5">
           {renaming ? (
             <form
@@ -94,7 +95,7 @@ const CaptureProjectCard: React.FC<{
                 e.preventDefault();
                 void commitRename();
               }}
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-2"
             >
               <input
                 type="text"
@@ -102,36 +103,36 @@ const CaptureProjectCard: React.FC<{
                 onChange={(e) => setDraftName(e.target.value)}
                 onBlur={() => void commitRename()}
                 autoFocus
-                className="flex-1 rounded-full border border-[hsl(var(--primary))] bg-[hsla(var(--muted),0.6)] px-3 py-1 text-sm font-semibold text-[hsl(var(--foreground))] outline-none"
+                className="flex-1 rounded-xl border border-[hsl(var(--primary))] bg-[hsla(var(--muted),0.7)] px-3 py-1.5 text-sm font-semibold text-[hsl(var(--foreground))] outline-none"
               />
             </form>
           ) : (
-            <h3 className="font-display text-lg font-semibold text-[hsl(var(--card-foreground))] group-hover:text-[hsl(var(--primary))] transition-colors truncate">
+            <h3 className="font-display text-base sm:text-lg font-bold text-[hsl(var(--card-foreground))] group-hover:text-[hsl(var(--primary))] transition-colors truncate">
               {project.name}
             </h3>
           )}
 
-          <p className="text-xs text-[hsl(var(--muted-foreground))] truncate tabular-nums">
-            <span>{translateCategory(project.category, lang)}</span>
-            <span aria-hidden="true"> · </span>
+          <p className="text-xs text-[hsl(var(--muted-foreground))] truncate tabular-nums flex items-center gap-1.5">
+            <span className="font-medium text-[hsl(var(--foreground))]">{translateCategory(project.category, lang)}</span>
+            <span>·</span>
             <span>{fmtNum(closeupCount)} {lang === 'ar' ? 'لقطة' : 'close-ups'}</span>
             {project.coverage && (
               <>
-                <span aria-hidden="true"> · </span>
+                <span>·</span>
                 <span>{fmtPct(project.coverage.coveredFrac, 0)} {lang === 'ar' ? 'تغطية' : 'covered'}</span>
               </>
             )}
             {verifiedCount > 0 && (
               <>
-                <span aria-hidden="true"> · </span>
-                <span>{fmtNum(verifiedCount)} {dict.status_verified}</span>
+                <span>·</span>
+                <span className="text-emerald-500 font-semibold">{fmtNum(verifiedCount)} {dict.status_verified}</span>
               </>
             )}
           </p>
         </div>
 
-        <div className="pt-3 border-t border-[hsla(var(--border),0.7)] flex items-center justify-between gap-2">
-          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap">
+        <div className="pt-3 border-t border-[hsla(var(--border),0.6)] flex items-center justify-between gap-2">
+          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap shadow-sm">
             <FolderOpen className="w-3.5 h-3.5" />
             <span>{dict.openProject}</span>
           </button>
@@ -144,7 +145,7 @@ const CaptureProjectCard: React.FC<{
                 setRenaming(true);
               }}
               title={dict.rename}
-              className="px-2.5 py-1.5 rounded-full text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))] hover:bg-[hsla(var(--primary),0.12)] transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))] hover:bg-[hsla(var(--primary),0.1)] transition-colors cursor-pointer"
             >
               {dict.rename}
             </button>
@@ -168,7 +169,7 @@ const CaptureProjectCard: React.FC<{
               type="button"
               onClick={onRequestDelete}
               title={dict.deleteLabel}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.14)] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-xl flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -204,29 +205,29 @@ const TemplateProjectCard: React.FC<{
   };
 
   return (
-    <article className="product-card card-glow border border-[hsl(var(--border))] flex flex-col group">
+    <article className="card-surface card-glow rounded-2xl overflow-hidden flex flex-col group border border-[hsl(var(--border))]">
       <button
         type="button"
         onClick={onOpen}
         className="relative aspect-[16/10] w-full bg-[#120d22] overflow-hidden text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] cursor-pointer flex items-center justify-center p-3"
       >
         <div
-          className="h-full aspect-square max-w-full rounded-lg overflow-hidden bg-black/40 p-1.5 group-hover:scale-105 transition-transform"
+          className="h-full aspect-square max-w-full rounded-xl overflow-hidden bg-black/50 p-2 group-hover:scale-105 transition-transform shadow-inner"
           dangerouslySetInnerHTML={{
             __html: renderThumbnailSVGFromLayout(project.slots, project.textElements, project.swatchBar),
           }}
         />
-        <span className="absolute top-2.5 start-2.5 px-2.5 py-1 rounded-full bg-[hsl(var(--accent))] text-white text-[10px] font-semibold shadow">
+        <span className="absolute top-3 start-3 px-3 py-1 rounded-full bg-[hsl(var(--accent))] text-white text-[10px] font-bold shadow-md tracking-wide">
           {lang === 'ar' ? 'مصمم القوالب' : 'Template Composer'}
         </span>
         {project.bgVideoAssetId && (
-          <span className="absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-mono shadow">
+          <span className="absolute top-3 end-3 px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-sm text-white text-[10px] font-mono shadow-md">
             🎬 Video
           </span>
         )}
       </button>
 
-      <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
         <div className="space-y-1.5">
           {renaming ? (
             <form
@@ -234,7 +235,7 @@ const TemplateProjectCard: React.FC<{
                 e.preventDefault();
                 void commitRename();
               }}
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-2"
             >
               <input
                 type="text"
@@ -242,24 +243,24 @@ const TemplateProjectCard: React.FC<{
                 onChange={(e) => setDraftName(e.target.value)}
                 onBlur={() => void commitRename()}
                 autoFocus
-                className="flex-1 rounded-full border border-[hsl(var(--accent))] bg-[hsla(var(--muted),0.6)] px-3 py-1 text-sm font-semibold text-[hsl(var(--foreground))] outline-none"
+                className="flex-1 rounded-xl border border-[hsl(var(--accent))] bg-[hsla(var(--muted),0.7)] px-3 py-1.5 text-sm font-semibold text-[hsl(var(--foreground))] outline-none"
               />
             </form>
           ) : (
-            <h3 className="font-display text-lg font-semibold text-[hsl(var(--card-foreground))] group-hover:text-[hsl(var(--accent))] transition-colors truncate">
+            <h3 className="font-display text-base sm:text-lg font-bold text-[hsl(var(--card-foreground))] group-hover:text-[hsl(var(--accent))] transition-colors truncate">
               {project.name}
             </h3>
           )}
 
-          <p className="text-xs text-[hsl(var(--muted-foreground))] truncate tabular-nums">
-            <span>{project.canvas.ratio} ({project.canvas.width}×{project.canvas.height} px)</span>
-            <span aria-hidden="true"> · </span>
+          <p className="text-xs text-[hsl(var(--muted-foreground))] truncate tabular-nums flex items-center gap-1.5">
+            <span className="font-medium text-[hsl(var(--foreground))]">{project.canvas.ratio} ({project.canvas.width}×{project.canvas.height} px)</span>
+            <span>·</span>
             <span>{filledCount}/{slotCount} {lang === 'ar' ? 'صور مشغولة' : 'slots filled'}</span>
           </p>
         </div>
 
-        <div className="pt-3 border-t border-[hsla(var(--border),0.7)] flex items-center justify-between gap-2">
-          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap bg-gradient-to-r from-[hsl(var(--accent))] to-[hsl(var(--primary))]">
+        <div className="pt-3 border-t border-[hsla(var(--border),0.6)] flex items-center justify-between gap-2">
+          <button type="button" onClick={onOpen} className="btn-primary px-4 py-2 text-xs whitespace-nowrap bg-gradient-to-r from-[hsl(var(--accent))] to-[hsl(var(--primary))] shadow-sm">
             <FolderOpen className="w-3.5 h-3.5" />
             <span>{dict.openProject}</span>
           </button>
@@ -272,7 +273,7 @@ const TemplateProjectCard: React.FC<{
                 setRenaming(true);
               }}
               title={dict.rename}
-              className="px-2.5 py-1.5 rounded-full text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.12)] transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.1)] transition-colors cursor-pointer"
             >
               {dict.rename}
             </button>
@@ -296,7 +297,7 @@ const TemplateProjectCard: React.FC<{
               type="button"
               onClick={onRequestDelete}
               title={dict.deleteLabel}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--accent))] hover:bg-[hsla(var(--accent),0.14)] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-xl flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -400,32 +401,35 @@ export const HomePage: React.FC<HomePageProps> = ({
   const totalCount = projects.length + templateProjects.length;
 
   return (
-    <main className="flex-1 overflow-y-auto px-4 lg:px-8 py-7 max-w-7xl w-full mx-auto space-y-7">
-      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[hsla(var(--border),0.6)]">
-        <div className="space-y-2 max-w-2xl">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[hsl(var(--foreground))] text-balance">
-            <span className="gradient-text">{dict.appName}</span>
+    <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-8 max-w-7xl w-full mx-auto space-y-8">
+      {/* Cinematic Header & Quick Preferences Section */}
+      <section className="glass rounded-3xl p-6 sm:p-8 border border-[hsla(var(--border),0.6)] shadow-card flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
+        <div className="absolute -top-24 -end-24 w-64 h-64 bg-gradient-to-br from-[hsla(var(--primary),0.15)] to-[hsla(var(--accent),0.15)] rounded-full blur-3xl pointer-events-none" />
+        
+        <div className="space-y-1.5 z-10 max-w-xl">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[hsl(var(--foreground))]">
+            {lang === 'ar' ? 'مشاريعي' : 'My Projects'}
           </h1>
-          <p className="font-body text-sm sm:text-base text-[hsl(var(--muted-foreground))] leading-relaxed">
-            {dict.appTagline}
+          <p className="font-body text-xs sm:text-sm text-[hsl(var(--muted-foreground))] leading-relaxed">
+            {lang === 'ar' ? 'إدارة مشاريع التصوير فائق التفاصيل وقوالب الكتالوجات الاحترافية' : 'Manage capture projects, high-resolution optical studies, and template catalogs.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={onToggleLang} className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-2.5 z-10">
+          <button type="button" onClick={onToggleLang} className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap shadow-xs">
             {lang === 'en' ? 'العربية (RTL)' : 'English (LTR)'}
           </button>
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? dict.themeLight : dict.themeDark}
-            className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap"
+            className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap shadow-xs"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[hsl(var(--accent))]" /> : <Moon className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />}
             <span>{theme === 'dark' ? dict.themeLight : dict.themeDark}</span>
           </button>
           <PWAInstallButton lang={lang} />
-          <label className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap cursor-pointer">
+          <label className="btn-secondary px-3.5 py-2 text-xs whitespace-nowrap cursor-pointer shadow-xs">
             <Upload className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
             <span>{lang === 'ar' ? 'استيراد مشروع / قالب' : 'Import Project'}</span>
             <input
@@ -443,8 +447,9 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
+      {/* Consolidated Management Toolbar */}
       {totalCount > 0 && (
-        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[hsla(var(--card),0.6)] p-3.5 rounded-2xl border border-[hsl(var(--border))] backdrop-blur-sm shadow-xs">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-[hsl(var(--muted-foreground))] absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -453,11 +458,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={dict.searchProjects}
               aria-label={dict.searchProjects}
-              className="w-full rounded-full border border-[hsl(var(--border))] bg-[hsla(var(--card),0.9)] ps-10 pe-4 py-2.5 text-sm text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsla(var(--primary),0.2)] transition-all"
+              className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] ps-10 pe-4 py-2 text-sm text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsla(var(--primary),0.2)] transition-all shadow-inner"
             />
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button type="button" onClick={() => void onCreateDemoProject()} className="btn-secondary px-4 py-2 text-xs whitespace-nowrap">
               <Sparkles className="w-3.5 h-3.5 text-[hsl(var(--primary))]" />
               <span>{dict.loadSampleSet}</span>
@@ -467,7 +472,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               aria-label="Sort projects"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
-              className="rounded-full border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-4 py-2 text-xs font-medium focus:border-[hsl(var(--primary))] focus:outline-none"
+              className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] px-4 py-2 text-xs font-medium focus:border-[hsl(var(--primary))] focus:outline-none shadow-xs"
             >
               <option value="updated">{dict.sortUpdated}</option>
               <option value="name">{dict.sortName}</option>
@@ -476,22 +481,23 @@ export const HomePage: React.FC<HomePageProps> = ({
         </section>
       )}
 
+      {/* Projects Grid or Empty State */}
       {totalCount === 0 ? (
-        <section className="gradient-border max-w-2xl mx-auto shadow-elevated">
+        <section className="gradient-border max-w-xl mx-auto shadow-elevated my-12">
           <div className="bg-[hsl(var(--card))] rounded-[calc(1.5rem-2px)] p-8 sm:p-12 text-center space-y-6">
-            <div className="w-16 h-16 rounded-full gradient-bg text-white flex items-center justify-center mx-auto shadow-glow">
+            <div className="w-16 h-16 rounded-2xl gradient-bg text-white flex items-center justify-center mx-auto shadow-glow">
               <Layers className="w-8 h-8" />
             </div>
             <div className="space-y-2">
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-[hsl(var(--card-foreground))]">
                 {dict.emptyProjectsTitle}
               </h2>
-              <p className="font-body text-sm sm:text-base text-[hsl(var(--muted-foreground))] leading-relaxed max-w-lg mx-auto">
+              <p className="font-body text-sm sm:text-base text-[hsl(var(--muted-foreground))] leading-relaxed max-w-md mx-auto">
                 {dict.emptyProjectsBody}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button type="button" onClick={onOpenNewDialog} className="btn-primary px-6 py-3 text-sm">
+              <button type="button" onClick={onOpenNewDialog} className="btn-primary px-6 py-3 text-sm shadow-md">
                 <Plus className="w-4 h-4" />
                 <span>{dict.createFirstProject}</span>
               </button>
@@ -548,37 +554,39 @@ export const HomePage: React.FC<HomePageProps> = ({
         </section>
       )}
 
+      {/* Storage Summary & Footer info */}
       {storageSummary && (
-        <footer className="pt-5 border-t border-[hsla(var(--border),0.6)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-          <div className="tabular-nums">
-            <span className="font-medium text-[hsl(var(--foreground))]">{dict.storageLabel}:</span>{' '}
+        <footer className="pt-6 border-t border-[hsla(var(--border),0.6)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[hsl(var(--muted-foreground))] pb-2">
+          <div className="tabular-nums flex items-center gap-2">
+            <span className="font-semibold text-[hsl(var(--foreground))]">{dict.storageLabel}:</span>
             <bdi dir="ltr">{fmtBytes(storageSummary.appBytes)}</bdi>
             {storageSummary.quotaBytes > 0 && (
               <>
-                {' / '}
+                <span>/</span>
                 <bdi dir="ltr">{fmtBytes(storageSummary.quotaBytes)}</bdi>
               </>
             )}
-            <span aria-hidden="true"> · </span>
+            <span>·</span>
             <bdi dir="ltr">{storageSummary.backend}</bdi>
           </div>
-          <p>{dict.storageNote}</p>
+          <p className="max-w-xl">{dict.storageNote}</p>
         </footer>
       )}
 
+      {/* Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-3xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 space-y-4 shadow-elevated">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-semibold text-[hsl(var(--card-foreground))]">
+              <h2 className="font-display text-lg font-bold text-[hsl(var(--card-foreground))]">
                 {dict.deleteConfirmTitle}: {deleteTarget.name}
               </h2>
               <button type="button" onClick={() => setDeleteTarget(null)} aria-label={dict.cancel} className="w-8 h-8 icon-btn">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-[hsl(var(--muted-foreground))]">{dict.deleteConfirmBody}</p>
-            <div className="flex items-center justify-end gap-2.5">
+            <p className="text-sm text-[hsl(var(--muted-foreground))] leading-relaxed">{dict.deleteConfirmBody}</p>
+            <div className="flex items-center justify-end gap-3 pt-2">
               <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary px-4 py-2 text-sm">
                 {dict.cancel}
               </button>
@@ -595,7 +603,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   await onProjectsChanged();
                   onToast('info', lang === 'ar' ? 'تم حذف المشروع.' : 'Project deleted.');
                 }}
-                className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition-colors shadow-sm cursor-pointer"
               >
                 {dict.confirmDelete}
               </button>
