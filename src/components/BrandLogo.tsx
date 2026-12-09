@@ -12,14 +12,13 @@ export const BrandLogo: React.FC = () => (
       decoding="async"
       className="h-8 w-8 shrink-0 object-contain sm:h-10 sm:w-10"
     />
-    <img
-      src="/brand/magic-studio-wordmark.webp"
-      alt="ماجيك ستوديو — Magic Studio"
-      width={560}
-      height={166}
-      decoding="async"
-      className="h-[30px] w-[97px] min-w-0 object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.7)] dark:drop-shadow-none sm:h-[39px] sm:w-[150px]"
-    />
-    <span className="sr-only">ماجيك ستوديو</span>
+    <span className="flex min-w-0 flex-col items-start leading-tight">
+      <span lang="ar" className="block whitespace-nowrap bg-gradient-to-l from-[#FF9470] via-[#F349A8] to-[#923BFF] bg-clip-text font-display text-[12px] font-extrabold text-transparent sm:text-base">
+        ماجيك ستوديو
+      </span>
+      <span lang="en" dir="ltr" className="block whitespace-nowrap text-[7.5px] font-semibold tracking-[0.12em] text-[hsl(var(--muted-foreground))] sm:text-[9.5px]">
+        MAGIC STUDIO
+      </span>
+    </span>
   </span>
 );

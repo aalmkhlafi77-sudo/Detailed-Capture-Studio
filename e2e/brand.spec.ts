@@ -7,15 +7,13 @@ test('Magic Studio identity and clickable designer credit remain usable across r
   await expect(page).toHaveTitle('Magic Studio — ماجيك ستوديو');
 
   const logoMark = page.getByTestId('brand-logo').locator('img').first();
-  const logoWordmark = page.getByTestId('brand-logo').locator('img').nth(1);
   await expect(logoMark).toHaveJSProperty('complete', true);
-  await expect(logoWordmark).toHaveJSProperty('complete', true);
   expect(await logoMark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
-  expect(await logoWordmark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
 
   const centerLockup = page.getByTestId('home-brand-center');
   await expect(centerLockup).toBeVisible();
-  await expect(centerLockup).toHaveAttribute('src', '/brand/magic-studio-lockup-wide.webp');
+  await expect(centerLockup).toContainText('ماجيك ستوديو');
+  await expect(centerLockup).toContainText('MAGIC STUDIO');
 
   const credit = page.getByRole('link', { name: 'تصميم عبدالله المخلافي — فتح الصفحة الشخصية' });
   await expect(credit).toBeVisible();
